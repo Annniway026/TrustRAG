@@ -1,0 +1,29 @@
+{
+  "wiki": {
+    "format": "passages",
+    "release": "DPR Wikipedia psgs_w100 (expected 21015324 passages)",
+    "sources": ["data/full/psgs_w100.tsv.gz"]
+  },
+  "hotpotqa": {
+    "format": "hotpotqa",
+    "release": "HotpotQA enwiki-20171001 abstracts (expected 5233329 passages)",
+    "sources": ["data/full/wikpedia-paragraphs"]
+  },
+  "2wikimultihopqa": {
+    "format": "2wikimultihopqa",
+    "release": "2WikiMultiHopQA data_ids; train+dev+test",
+    "sources": ["data/full/2wiki/train.json", "data/full/2wiki/dev.json", "data/full/2wiki/test.json"]
+  },
+  "musique": {
+    "format": "musique",
+    "release": "MuSiQue v1.0; answerable+full train+dev+test",
+    "sources": [
+      "data/full/musique/musique_ans_v1.0_train.jsonl",
+      "data/full/musique/musique_ans_v1.0_dev.jsonl",
+      "data/full/musique/musique_ans_v1.0_test.jsonl",
+      "data/full/musique/musique_full_v1.0_train.jsonl",
+      "data/full/musique/musique_full_v1.0_dev.jsonl",
+      "data/full/musique/musique_full_v1.0_test.jsonl"
+    ]
+  }
+}

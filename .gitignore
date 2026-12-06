@@ -6,3 +6,6 @@ runs/
 .env
 *.db
 *.db-*
+.cache/
+.python/
+nltk_data/

@@ -93,6 +93,9 @@ def comparison_key(manifest):
         encode_index_id(manifest), manifest["code_sha256"], settings["top_k"], settings["max_hops"],
         settings["max_context_chars"], manifest.get("base_url"), manifest.get("model"),
         manifest.get("model_version"), manifest.get("max_tokens"),
+        manifest.get("dtype"), manifest.get("device"), manifest.get("max_input_tokens"),
+        manifest.get("prompt_version"), manifest.get("router_decoding"), manifest.get("decoding"),
+        fingerprint(manifest.get("role_output_limits")),
     )
 
 

@@ -52,6 +52,10 @@ def parser():
     run.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
     run.add_argument("--model", required=True)
     run.add_argument("--model-version")
+    run.add_argument("--backend", choices=("chat-completions", "flan-t5"), default="chat-completions")
+    run.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    run.add_argument("--dtype", choices=("auto", "float32", "bfloat16"), default="auto")
+    run.add_argument("--max-input-tokens", type=int, default=2048)
     run.add_argument("--max-tokens", type=int, default=350)
     run.add_argument("--timeout", type=float, default=120)
     run.add_argument("--minicheck", default="flan-t5-large")
@@ -90,7 +94,7 @@ def validate_base_url(url):
 
 
 def validate_run(args):
-    if any(value <= 0 for value in (args.top_k, args.max_hops, args.context_chars, args.max_tokens, args.timeout)):
+    if any(value <= 0 for value in (args.top_k, args.max_hops, args.context_chars, args.max_tokens, args.timeout, args.max_input_tokens)):
         raise ValueError("top-k, max-hops, context-chars, max-tokens and timeout must be positive.")
     if any(k < 0 for k in args.k):
         raise ValueError("Correction budgets must be nonnegative.")
@@ -118,14 +122,23 @@ def run_matrix(args):
     if args.sample is not None and args.sample < len(questions):
         selection = set(random.Random(args.seed).sample(range(len(questions)), args.sample))
         questions = [question for index, question in enumerate(questions) if index in selection]
-    model = ChatModel(args.base_url, args.model, args.timeout, args.max_tokens)
+    if args.backend == "flan-t5":
+        from .flan_t5 import FlanT5Model
+        model = FlanT5Model(args.model, args.model_version, args.cache_dir, args.max_tokens,
+                            args.max_input_tokens, args.device, args.dtype)
+    else:
+        model = ChatModel(args.base_url, args.model, args.timeout, args.max_tokens)
     uses_verifier = bool(set(args.systems) & VERIFYING)
     verifier = MiniCheckVerifier(args.minicheck, args.cache_dir) if uses_verifier else None
     metadata = {
-        "backend": "chat-completions", "model": args.model, "model_version": args.model_version,
-        "base_url": args.base_url.rstrip("/"), "max_tokens": args.max_tokens, "timeout": args.timeout,
+        "backend": args.backend, "model": args.model, "model_version": args.model_version,
+        "max_tokens": args.max_tokens,
         "code_sha256": source_version(), "sample_seed": args.seed, "sample_requested": args.sample,
     }
+    if args.backend == "flan-t5":
+        metadata.update(model.metadata)
+    else:
+        metadata.update(base_url=args.base_url.rstrip("/"), timeout=args.timeout)
     results = []
     with ExitStack() as stack:
         conn = stack.enter_context(closing(connect(args.output)))

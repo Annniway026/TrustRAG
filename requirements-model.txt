@@ -1,0 +1,10 @@
+# Tested with Python 3.11; install torch for your hardware first.
+minicheck @ https://github.com/Liyan06/MiniCheck/archive/b58b9fa69acbd1015ec970fa65dd752413a053d2.zip
+transformers==4.45.2
+torch==2.6.0
+datasets==3.0.2
+pyarrow==17.0.0
+numpy<2
+accelerate>=0.26,<2
+sentencepiece
+protobuf

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "data_root": "data/experiment",
+  "output_root": "runs/experiment",
+  "datasets": ["squad", "nq", "triviaqa", "musique", "hotpotqa", "2wikimultihopqa"],
+  "model": {
+    "backend": "flan-t5", "model": "google/flan-t5-xl", "model-version": "7d6315df2c2fb742f0f5b556879d730926ca9001", "device": "auto",
+    "dtype": "auto", "max-input-tokens": 2048, "max-tokens": 350,
+    "minicheck": "roberta-large"
+  },
+  "retrieval": {"top-k": 3, "max-hops": 2, "context-chars": 5000},
+  "seed": 42,
+  "phases": {
+    "smoke": {"split": "pilot", "sample": 3, "systems": ["single-step"], "k": [0], "threshold": [0.5]},
+    "pilot": {"split": "pilot", "sample": 30, "systems": ["no-retrieval", "single-step", "multi-step", "adaptive", "trustrag", "verifier-only"], "k": [0, 1, 2], "threshold": [0.4, 0.5, 0.6]},
+    "dev": {"split": "dev", "systems": ["no-retrieval", "single-step", "multi-step", "adaptive", "trustrag", "verifier-only"], "k": [0, 1, 2], "threshold": [0.4, 0.5, 0.6]},
+    "final": {"split": "final", "systems": ["no-retrieval", "single-step", "multi-step", "adaptive", "trustrag", "verifier-only"], "k": [0, 1, 2], "threshold": [0.5]}
+  }
+}

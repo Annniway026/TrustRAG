@@ -70,7 +70,7 @@ def read_questions(path):
     seen = set()
     for row in read_jsonl(path):
         key = row.get("id", row.get("question_id"))
-        question = row.get("question")
+        question = row.get("question", row.get("question_text"))
         aliases = row.get("answers")
         if aliases is None and "answers_objects" in row:
             aliases = list(upstream_answers(row))
@@ -161,6 +161,7 @@ def build_index(sources: list[Path], target: Path, corpus_format="passages"):
                 insert += " ON CONFLICT(id) DO NOTHING"
             cursor = conn.executemany(insert, index_rows(sources, corpus_format))
             count = cursor.rowcount
+            cursor.close()
             if not count:
                 raise ValueError("The corpus sources contain no passages.")
             conn.execute("INSERT INTO passage_search(passage_search) VALUES ('rebuild')")
