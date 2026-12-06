@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.analyze_experiment import bootstrap, calibration, paired_intervals
+from scripts.analyze_experiment import bootstrap, calibration
 from scripts.prepare_experiment import audit_splits, pooled_corpus
 from scripts.preparation import sha256
 from scripts.run_experiment import build_plan, main as run_main
@@ -55,20 +55,33 @@ class ExperimentWorkflowTests(unittest.TestCase):
             manifest = {"mode": "pooled-reduced", "setting": "test", "datasets": {
                 "nq": {"splits": audit_splits(root, "nq"), "index": info}}}
             (root / "manifest.json").write_text(json.dumps(manifest))
+            classifier = root / "classifier"
+            classifier.mkdir()
+            (classifier / "model.safetensors").write_bytes(b"fixture")
             config = {"data_root": str(root), "output_root": str(root / "runs"), "datasets": ["nq"], "seed": 42,
-                      "model": {"model": "fixture"}, "retrieval": {}, "phases": {
+                      "model": {"model": "fixture"}, "retrieval": {},
+                      "adaptive": {"classifier-checkpoint": str(classifier)}, "phases": {
                           "pilot": {"split": "pilot", "systems": ["single-step", "trustrag"], "k": [0, 1, 2], "threshold": [0.4, 0.5, 0.6]}}}
             plan = build_plan(config, "pilot")
             self.assertEqual(plan[0]["executions"], 10)
             config["phases"]["final"] = config["phases"]["pilot"] | {"split": "final", "threshold": [0.5]}
+            config["phases"]["ablation"] = config["phases"]["final"] | {"sample": 1, "systems": ["trustrag"], "k": [0, 2]}
             config_path = root / "config.json"
             config_path.write_text(json.dumps(config))
             argv = ["run_experiment", "--config", str(config_path), "--phase", "final", "--freeze"]
             with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO):
                 self.assertEqual(run_main(), 0)
+            # The ablation phase shares the final freeze but selects its own questions.
+            ablation = ["run_experiment", "--config", str(config_path), "--phase", "ablation", "--execute"]
+            with patch("sys.argv", ablation), patch("sys.stdout", new_callable=io.StringIO),                     patch("subprocess.Popen", side_effect=RuntimeError("launched")):
+                with self.assertRaisesRegex(RuntimeError, "launched"):
+                    run_main()
             config["model"]["model"] = "changed-checkpoint"
             config_path.write_text(json.dumps(config))
             with patch("sys.argv", argv[:-1] + ["--execute"]):
+                with self.assertRaisesRegex(ValueError, "matching --freeze"):
+                    run_main()
+            with patch("sys.argv", ablation):
                 with self.assertRaisesRegex(ValueError, "matching --freeze"):
                     run_main()
             corpus.write_text("tampered")

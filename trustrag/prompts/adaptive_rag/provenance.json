@@ -1,0 +1,368 @@
+{
+  "repository": "https://github.com/starsuzi/Adaptive-RAG",
+  "commit": "0c88670af8707667eb5c1163151bb5ce61b14acb",
+  "files": {
+    "squad-cot.json": {
+      "source": "prompts/squad/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "squad-answer.json": {
+      "source": "prompts/squad/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "squad-direct.json": {
+      "source": "prompts/squad/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "nq-cot.json": {
+      "source": "prompts/nq/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "nq-answer.json": {
+      "source": "prompts/nq/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "nq-direct.json": {
+      "source": "prompts/nq/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "trivia-cot.json": {
+      "source": "prompts/trivia/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "trivia-answer.json": {
+      "source": "prompts/trivia/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "trivia-direct.json": {
+      "source": "prompts/trivia/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "hotpotqa-cot.json": {
+      "source": "prompts/hotpotqa/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "hotpotqa-answer.json": {
+      "source": "prompts/hotpotqa/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "hotpotqa-direct.json": {
+      "source": "prompts/hotpotqa/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "5abb14bd5542992ccd8e7f07",
+        "5ac2ada5554299657fa2900d",
+        "5a758ea55542992db9473680",
+        "5ae0185b55429942ec259c1b",
+        "5a8ed9f355429917b4a5bddd",
+        "5abfb3435542990832d3a1c1",
+        "5ab92dba554299131ca422a2",
+        "5a835abe5542996488c2e426",
+        "5a89c14f5542993b751ca98a",
+        "5a90620755429933b8a20508",
+        "5a7bbc50554299042af8f7d0",
+        "5a8f44ab5542992414482a25",
+        "5add363c5542990dbb2f7dc8",
+        "5a7fc53555429969796c1b55",
+        "5a790e7855429970f5fffe3d"
+      ]
+    },
+    "musique-cot.json": {
+      "source": "prompts/musique/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "2hop__804754_52230",
+        "2hop__292995_8796",
+        "2hop__496817_701819",
+        "2hop__154225_727337",
+        "2hop__642271_608104",
+        "2hop__439265_539716",
+        "2hop__195347_20661",
+        "2hop__131516_53573",
+        "2hop__427213_79175",
+        "3hop1__443556_763924_573834",
+        "2hop__782642_52667",
+        "2hop__861128_15822",
+        "4hop3__703974_789671_24078_24137",
+        "3hop1__61746_67065_43617",
+        "4hop3__463724_100414_35260_54090"
+      ]
+    },
+    "musique-answer.json": {
+      "source": "prompts/musique/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "2hop__804754_52230",
+        "2hop__292995_8796",
+        "2hop__496817_701819",
+        "2hop__154225_727337",
+        "2hop__642271_608104",
+        "2hop__439265_539716",
+        "2hop__195347_20661",
+        "2hop__131516_53573",
+        "2hop__427213_79175",
+        "3hop1__443556_763924_573834",
+        "2hop__782642_52667",
+        "2hop__861128_15822",
+        "4hop3__703974_789671_24078_24137",
+        "3hop1__61746_67065_43617",
+        "4hop3__463724_100414_35260_54090"
+      ]
+    },
+    "musique-direct.json": {
+      "source": "prompts/musique/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "2hop__804754_52230",
+        "2hop__292995_8796",
+        "2hop__496817_701819",
+        "2hop__154225_727337",
+        "2hop__642271_608104",
+        "2hop__439265_539716",
+        "2hop__195347_20661",
+        "2hop__131516_53573",
+        "2hop__427213_79175",
+        "3hop1__443556_763924_573834",
+        "2hop__782642_52667",
+        "2hop__861128_15822",
+        "4hop3__703974_789671_24078_24137",
+        "3hop1__61746_67065_43617",
+        "4hop3__463724_100414_35260_54090"
+      ]
+    },
+    "2wikimultihopqa-cot.json": {
+      "source": "prompts/2wikimultihopqa/gold_with_1_distractors_context_cot_qa_flan_t5.txt",
+      "qids": [
+        "228546780bdd11eba7f7acde48001122",
+        "97954d9408b011ebbd84ac1f6bf848b6",
+        "a5995da508ab11ebbd82ac1f6bf848b6",
+        "1ceeab380baf11ebab90acde48001122",
+        "35bf3490096d11ebbdafac1f6bf848b6",
+        "f86b4a28091711ebbdaeac1f6bf848b6",
+        "f44939100bda11eba7f7acde48001122",
+        "e5150a5a0bda11eba7f7acde48001122",
+        "c6805b2908a911ebbd80ac1f6bf848b6",
+        "13cda43c09b311ebbdb0ac1f6bf848b6",
+        "f1ccdfee094011ebbdaeac1f6bf848b6",
+        "028eaef60bdb11eba7f7acde48001122",
+        "8727d1280bdc11eba7f7acde48001122",
+        "79a863dc0bdc11eba7f7acde48001122",
+        "c6f63bfb089e11ebbd78ac1f6bf848b6"
+      ]
+    },
+    "2wikimultihopqa-answer.json": {
+      "source": "prompts/2wikimultihopqa/gold_with_1_distractors_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "228546780bdd11eba7f7acde48001122",
+        "97954d9408b011ebbd84ac1f6bf848b6",
+        "a5995da508ab11ebbd82ac1f6bf848b6",
+        "1ceeab380baf11ebab90acde48001122",
+        "35bf3490096d11ebbdafac1f6bf848b6",
+        "f86b4a28091711ebbdaeac1f6bf848b6",
+        "f44939100bda11eba7f7acde48001122",
+        "e5150a5a0bda11eba7f7acde48001122",
+        "c6805b2908a911ebbd80ac1f6bf848b6",
+        "13cda43c09b311ebbdb0ac1f6bf848b6",
+        "f1ccdfee094011ebbdaeac1f6bf848b6",
+        "028eaef60bdb11eba7f7acde48001122",
+        "8727d1280bdc11eba7f7acde48001122",
+        "79a863dc0bdc11eba7f7acde48001122",
+        "c6f63bfb089e11ebbd78ac1f6bf848b6"
+      ]
+    },
+    "2wikimultihopqa-direct.json": {
+      "source": "prompts/2wikimultihopqa/no_context_direct_qa_flan_t5.txt",
+      "qids": [
+        "228546780bdd11eba7f7acde48001122",
+        "97954d9408b011ebbd84ac1f6bf848b6",
+        "a5995da508ab11ebbd82ac1f6bf848b6",
+        "1ceeab380baf11ebab90acde48001122",
+        "35bf3490096d11ebbdafac1f6bf848b6",
+        "f86b4a28091711ebbdaeac1f6bf848b6",
+        "f44939100bda11eba7f7acde48001122",
+        "e5150a5a0bda11eba7f7acde48001122",
+        "c6805b2908a911ebbd80ac1f6bf848b6",
+        "13cda43c09b311ebbdb0ac1f6bf848b6",
+        "f1ccdfee094011ebbdaeac1f6bf848b6",
+        "028eaef60bdb11eba7f7acde48001122",
+        "8727d1280bdc11eba7f7acde48001122",
+        "79a863dc0bdc11eba7f7acde48001122",
+        "c6f63bfb089e11ebbd78ac1f6bf848b6"
+      ]
+    }
+  },
+  "prompt_set": "1",
+  "distractor_count": 1
+}

@@ -9,3 +9,5 @@ runs/
 .cache/
 .python/
 nltk_data/
+.reference/
+dist/

@@ -7,7 +7,7 @@ import random
 from contextlib import closing
 from pathlib import Path
 
-from scripts.export_analysis import csv_rows, export
+from scripts.export_analysis import claim_review_rows, csv_rows, export
 from trustrag.evaluation import comparison_key, is_exact, token_f1
 from trustrag.experiment import load_runs, open_existing
 
@@ -74,7 +74,7 @@ def calibration(paths, thresholds):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--root", type=Path, default=Path("runs/experiment"))
-    cli.add_argument("--phase", choices=("smoke", "pilot", "dev", "final"), default="final")
+    cli.add_argument("--phase", choices=("smoke", "pilot", "dev", "final", "ablation"), default="final")
     cli.add_argument("--judge-id")
     cli.add_argument("--labels", nargs="*", type=Path, default=[])
     cli.add_argument("--threshold", nargs="+", type=float, default=[0.4, 0.5, 0.6])
@@ -92,10 +92,11 @@ def main():
         export(db, output, args.judge_id)
         report = json.loads((output / "report.json").read_text(encoding="utf-8"))
         summaries.extend(report["summary"])
-        claim_path = output / "claims-for-review.csv"
+        claim_path = output / "claims-review-sources.csv"
         if claim_path.exists():
             with claim_path.open(encoding="utf-8-sig", newline="") as stream:
-                claims.extend({"dataset": db.parent.name, **row} for row in csv.DictReader(stream))
+                claims.extend({k: v for k, v in row.items() if k != "review_id"}
+                              for row in csv.DictReader(stream))
         with closing(open_existing(db)) as conn:
             runs = list(load_runs(conn, []))
             intervals.extend(paired_intervals(runs, args.iterations, args.seed))
@@ -110,7 +111,9 @@ def main():
                                        for k in fields} for r in summaries])
     csv_rows(output / "paired-bootstrap.csv", intervals)
     # Keep the review template separate from manually annotated copies.
-    csv_rows(output / "claims-template.csv", claims)
+    review, sources = claim_review_rows(claims)
+    csv_rows(output / "claims-template.csv", review)
+    csv_rows(output / "claims-review-sources.csv", sources)
     csv_rows(output / "calibration.csv", calibration(args.labels, args.threshold))
     payload = {"status": status, "summary": summaries, "paired_bootstrap": intervals,
                "judge_id": args.judge_id, "interval_note": "95% percentile paired bootstrap, successful pairs only; no multiplicity adjustment"}

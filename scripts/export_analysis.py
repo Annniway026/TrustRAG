@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 from contextlib import closing
 from pathlib import Path
@@ -17,6 +18,19 @@ def csv_rows(path, rows):
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def claim_review_rows(claims):
+    """Separate unique annotation tasks from their per-run predictions."""
+    unique, sources = {}, []
+    for row in claims:
+        key = tuple(row[name] for name in ("dataset", "question_id", "claim", "evidence"))
+        review_id = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode("utf-8")).hexdigest()
+        sources.append({"review_id": review_id, **row})
+        if review_id not in unique:
+            unique[review_id] = {"review_id": review_id, **row, "source_count": 0}
+        unique[review_id]["source_count"] += 1
+    return list(unique.values()), sources
 
 
 def export(db, output, judge_id=None):
@@ -52,15 +66,20 @@ def export(db, output, judge_id=None):
                 if check["passage_ids"] != [p["id"] for p in row["contexts"]]:
                     raise ValueError("Final verification and evidence window do not match")
                 for index, claim in enumerate(check["claims"]):
-                    claims.append({"run_id": run_id, "question_id": row["id"], "claim_index": index,
+                    claims.append({"dataset": manifest["dataset"],
+                                   "run_id": run_id, "question_id": row["id"], "claim_index": index,
                                    "system": manifest["settings"]["system"], "round": check["round"],
                                    "question": row["question"], "candidate_answer": check["answer"],
-                                   "claim": claim["claim"], "score": claim["score"],
+                                   "claim": claim["claim"], "claim_role": claim.get("role", "main"),
+                                   "score": claim["score"],
                                    "predicted_supported": claim["supported"],
                                    "evidence": "\n\n".join(p["text"] for p in row["contexts"]),
                                    "human_supported": "", "notes": ""})
-    csv_rows(output / "claims-for-review.csv", claims)
-    return {"runs": len(runs), "final_round_claims": len(claims), "output": str(output)}
+    review, sources = claim_review_rows(claims)
+    csv_rows(output / "claims-for-review.csv", review)
+    csv_rows(output / "claims-review-sources.csv", sources)
+    return {"runs": len(runs), "final_round_claims": len(claims),
+            "unique_review_claims": len(review), "output": str(output)}
 
 
 def main():

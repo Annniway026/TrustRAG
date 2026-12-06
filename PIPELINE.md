@@ -2,6 +2,10 @@
 
 Default configuration: [configs/experiment.json](configs/experiment.json). Run the commands below from the project root; on Windows replace `python` with `.venv/Scripts/python.exe`, on Linux/Colab use the environment's `python`.
 
+## Adaptive-RAG implementation
+
+The default adaptive backbone now uses a separately trained T5 A/B/C classifier and sentence-level IRCoT. Read [ADAPTIVE_RAG.md](ADAPTIVE_RAG.md) and complete the `router-train` / classifier training stage before running any phase containing adaptive or TrustRAG. The new output roots end in `-adaptive-rag`; keep older prompt-router results separate.
+
 ## Prepared data
 
 The current setup uses a **shared reduced corpus** in `data/experiment/`. Questions come from the Adaptive-RAG processed archive at a pinned commit, and the download script verifies a fixed SHA256. Each dataset has dev=500, final=500, pilot=30 (seed=42). Pilot is a subset of dev; dev and final are checked to be disjoint by ID and by normalized question text.
@@ -24,6 +28,7 @@ The project already has a `.venv`. On a new GPU environment, first install the P
 ```bash
 python -m pip install -r requirements-model.txt
 python -m nltk.downloader -d nltk_data punkt punkt_tab
+python -m spacy download en_core_web_sm
 python -m scripts.prepare_experiment --download
 python -m scripts.download_flan_t5 --model google/flan-t5-xl
 python -m scripts.download_verifier --minicheck roberta-large
@@ -68,7 +73,7 @@ python -m scripts.run_experiment --phase pilot --execute
 python -m scripts.analyze_experiment --phase pilot
 ```
 
-Pilot uses 30 questions per dataset and runs no-retrieval, single-step, multi-step, adaptive, TrustRAG, and verifier-only. The last two systems sweep K=0/1/2 and thresholds 0.4/0.5/0.6, for 22 configurations per dataset and 3,960 question executions across the six datasets. Adaptive is the router-only ablation; verifier-only is fixed single-step retrieval plus verification and correction.
+Pilot uses 30 questions per dataset and runs no-retrieval, single-step, multi-step, adaptive, TrustRAG, and verifier-only. The last two systems sweep K=0/1/2 and thresholds 0.4/0.5/0.6, for 22 configurations per dataset and 3,960 question executions across the six datasets. Adaptive is the classifier-routed baseline without verification; verifier-only is fixed single-step retrieval plus verification and correction.
 
 Human calibration: copy `runs/experiment/pilot/analysis/claims-template.csv` to a different file and fill in `human_supported` (0/1 or true/false). Keep the labels in a separate file, because re-exporting overwrites the template.
 
@@ -92,6 +97,24 @@ python -m scripts.analyze_experiment --phase final
 
 By default this is 500 questions x 10 configurations per dataset, 30,000 executions across the six datasets. `frozen.json` pins the config, a digest of the core code, and the data manifest; if any of them change, final refuses to run, so use a new output directory for a new experiment. `--freeze` records that the experimenter has finished the dev selection; the script does not pick the threshold for you. Results are committed to SQLite per question; re-running the exact same command resumes and retries errors. Run only one process per database at a time.
 
+## Plan C: reduced six-dataset run (time-limited)
+
+[configs/experiment-c.json](configs/experiment-c.json) runs 50 final questions per dataset (6 systems, K=1, threshold 0.5 fixed before seeing any final result; no dev tuning) and an `ablation` phase on 30 of those same questions (TrustRAG and verifier-only at K=0 and K=2; K=1 comes from final). The ablation phase shares the final freeze. Three sessions can each run one single-hop and one multi-hop dataset with `--datasets`, using the same config and code:
+
+```bash
+python -m scripts.run_experiment --config configs/experiment-c.json --phase final --freeze --datasets squad hotpotqa
+python -m scripts.run_experiment --config configs/experiment-c.json --phase final --execute --datasets squad hotpotqa
+python -m scripts.run_experiment --config configs/experiment-c.json --phase ablation --execute --datasets squad hotpotqa
+```
+
+After copying every session's `final/<dataset>/` and `ablation/<dataset>/` into one root, pool by question type:
+
+```bash
+python -m scripts.pooled_analysis --root runs/plan-c
+```
+
+`pooled/` holds single-hop / multi-hop / all tables, paired bootstrap intervals for the system contrasts, the K curve, a risk-coverage sweep (the K=0 rule re-applied offline to the round-0 verifier scores recorded in final), and a check that this derived K=0 rule matches the real K=0 runs. Per-dataset results at n=50 have wide intervals; draw conclusions from the pooled categories. The Colab notebook implements this plan and requires the same trained classifier checkpoint in every session.
+
 ## 5. RAGAS and reports
 
 This requires a separate Chat Completions judge service and the optional dependencies; judge cost is not counted as online inference.
@@ -110,7 +133,7 @@ Each dataset produces `results.db`, `command.json`, `run.log`, and `analysis/`; 
 - `paired-bootstrap.csv`: EM/F1 differences of TrustRAG versus adaptive under the same configuration, with 95% paired bootstrap intervals (2,000 iterations by default, seed=42); only successfully paired questions are included, and no multiple-comparison correction is applied.
 - `claims-template.csv`, `calibration.csv`: human annotation template and calibration statistics.
 
-Evaluation uses the project's unified EM/F1/Acc rules, not each dataset's official scorer. The prompt router and follow-up query loop are also not a full reproduction of the original paper's trained classifier or IRCoT.
+Evaluation uses the project's unified EM/F1/Acc rules, not each dataset's official scorer. The classifier and IRCoT implementation are aligned with the official code; remaining retrieval, training and segmentation differences are documented in [ADAPTIVE_RAG.md](ADAPTIVE_RAG.md).
 
 ## Full-corpus entry point (future work)
 
@@ -125,7 +148,7 @@ This entry point imports and validates corpora you provide; it does not download
 ## Migrating to Colab / GPU
 
 ```bash
-python -m scripts.make_colab_bundle --output runs/trustrag-six-datasets.zip
+python -m scripts.make_colab_bundle  # writes dist/TrustRAG_PlanC_bundle.zip
 ```
 
 The bundle contains the code, configs, the six datasets' question sets, the four indexes, corpora, and checksums, but no model weights. Upload it and extract it to Colab's local disk, install dependencies and download models as described above; with the indexes in place you can run `scripts.run_experiment` directly. Keep the SQLite results on local disk and back them up to Drive with the mirror script:

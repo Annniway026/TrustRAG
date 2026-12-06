@@ -1,16 +1,11 @@
 import unittest
 
-from trustrag.flan_t5 import choice_prefixes, optional_text, parse_claims, parse_route
+from trustrag.flan_t5 import optional_text, parse_claims
 from trustrag.models import ModelError
 from trustrag.evaluation import build_report
 
 
 class FlanOutputTests(unittest.TestCase):
-    def test_route_constraints_handle_shared_token_prefixes(self):
-        allowed = choice_prefixes([[4, 8, 1], [4, 9, 1], [5, 1]])
-        self.assertEqual(allowed[()], [4, 5])
-        self.assertEqual(allowed[(4,)], [8, 9])
-        self.assertEqual(allowed[(4, 8)], [1])
     def test_only_explicit_abstentions_are_null(self):
         self.assertIsNone(optional_text("unanswerable."))
         self.assertIsNone(optional_text("None"))
@@ -18,14 +13,10 @@ class FlanOutputTests(unittest.TestCase):
         with self.assertRaises(ModelError):
             optional_text("   ")
 
-    def test_invalid_router_output_is_an_error(self):
-        self.assertEqual(parse_route("Multi."), "multi")
-        with self.assertRaises(ModelError):
-            parse_route("The answer is Paris")
-
     def test_numbered_claims_and_abstentions(self):
         self.assertEqual(parse_claims("1. Paris is in France.\n2. Paris is its capital."),
-                         ["Paris is in France.", "Paris is its capital."])
+                         [{"claim": "Paris is in France.", "role": "main"},
+                          {"claim": "Paris is its capital.", "role": "main"}])
         with self.assertRaises(ModelError):
             parse_claims("unanswerable")
 

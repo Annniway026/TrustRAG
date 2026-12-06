@@ -20,8 +20,9 @@ def fingerprint(value):
 
 
 def source_version():
-    sources = sorted(Path(__file__).parent.glob("*.py"))
-    return fingerprint({path.name: path.read_text(encoding="utf-8") for path in sources})
+    root = Path(__file__).parent
+    sources = sorted(root.glob("*.py")) + sorted((root / "prompts").rglob("*.json"))
+    return fingerprint({path.relative_to(root).as_posix(): path.read_text(encoding="utf-8") for path in sources})
 
 
 def connect(path):
@@ -60,7 +61,7 @@ def open_existing(path):
     return connect(path)
 
 
-def execute(conn, dataset, split, questions, settings, model, verifier, retriever, metadata, retry_errors):
+def execute(conn, dataset, split, questions, settings, model, verifier, retriever, metadata, retry_errors, router=None):
     manifest = {
         "dataset": dataset,
         "split": split,
@@ -88,7 +89,7 @@ def execute(conn, dataset, split, questions, settings, model, verifier, retrieve
             start = perf_counter()
             error = None
             try:
-                run(item.question, settings, retriever, model, verifier, trace)
+                run(item.question, settings, retriever, model, verifier, trace, router)
             except (ModelError, RuntimeError, ValueError) as failure:
                 error = f"{type(failure).__name__}: {failure}"
             elapsed_ms = (perf_counter() - start) * 1000

@@ -6,14 +6,56 @@ import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-ROUTES = ("direct", "single", "multi")
-
-
 class ModelError(RuntimeError):
     """An inference request failed or did not follow its response schema."""
 
 
+CLAIM_ROLES = ("main", "condition")
+
+
+def validate_claims(claims):
+    """Validate output shape and return [{"claim", "role"}]; factual coverage still requires semantic review.
+
+    Items are claim strings (role "main") or {"claim", "role"} dicts. Only main claims, which state
+    that the answer satisfies the asked relation, gate acceptance. Condition claims restate descriptive
+    details from the question and are scored for analysis only. If no main claim is present, every
+    claim is treated as main so that verification never becomes vacuous.
+    """
+    if not isinstance(claims, list) or not claims:
+        raise ModelError("Claim conversion must return a nonempty list of claim strings.")
+    cleaned = {}
+    for item in claims:
+        claim, role = (item.get("claim"), item.get("role")) if isinstance(item, dict) else (item, "main")
+        if not isinstance(claim, str) or not claim.strip():
+            raise ModelError("Claim conversion must return nonempty claim strings.")
+        if role not in CLAIM_ROLES:
+            raise ModelError(f"Claim role must be one of {CLAIM_ROLES}, got {role!r}.")
+        claim = claim.strip()
+        if claim.casefold().rstrip(".! ") in {"unanswerable", "unknown", "none"} or claim.endswith(("?", "？")):
+            raise ModelError("Claim conversion returned an abstention or question instead of a factual claim.")
+        if cleaned.get(claim) != "main":
+            cleaned[claim] = role
+    if "main" not in cleaned.values():
+        cleaned = dict.fromkeys(cleaned, "main")
+    return [{"claim": claim, "role": role} for claim, role in cleaned.items()]
+
+
+def main_claims(claims):
+    """Claim texts that gate acceptance; records without a role predate roles and all gated."""
+    return [c["claim"] for c in claims if c.get("role", "main") == "main"]
+
+
 class ChatModel:
+    def reason(self, question, evidence, sentences):
+        result = self.ask(
+            'Continue the reasoning with one factual sentence. When finished use "So the answer is: ...". '
+            'Return {"sentence":"next sentence"} or {"sentence":null}.',
+            {"question": question, "evidence": evidence, "reasoning": sentences})
+        sentence = result.get("sentence")
+        if sentence is not None and not isinstance(sentence, str):
+            raise ModelError("Expected a reasoning sentence or null.")
+        return sentence.strip() if sentence else None
+
     def __init__(self, base_url, model, timeout, max_tokens):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
@@ -55,17 +97,6 @@ class ChatModel:
             raise ModelError("The model response must be a JSON object.")
         return result
 
-    def route(self, question):
-        route = self.ask(
-            'Classify the question as {"route":"direct"} for stable common knowledge, '
-            '{"route":"single"} for a fact likely found in one passage, or '
-            '{"route":"multi"} if connecting facts across passages is needed.',
-            {"question": question},
-        ).get("route")
-        if route not in ROUTES:
-            raise ModelError(f"Router must return one of {ROUTES}.")
-        return route
-
     def answer(self, question, evidence):
         instruction = 'Answer the question concisely. Return {"answer":"short answer"} or {"answer":null} if uncertain.'
         if evidence is not None:
@@ -82,21 +113,20 @@ class ChatModel:
         return answer.strip() if answer else None
 
     def claims(self, question, answer):
-        claims = self.ask(
-            'Using the question to resolve references, express only the answer as self-contained atomic factual '
-            'sentences. Include every material fact. Return {"claims":["sentence"]}.',
-            {"question": question, "answer": answer},
-        ).get("claims")
-        if not isinstance(claims, list) or not claims or not all(isinstance(c, str) and c.strip() for c in claims):
-            raise ModelError("Claim conversion must return a nonempty list of claim strings.")
-        return list(dict.fromkeys(claim.strip() for claim in claims))
-
-    def followup(self, question, evidence, previous_queries):
-        return self._query(
-            "Find the next missing fact needed to answer the question. Use named entities from the evidence. "
-            "Return a new concise search query, or null if the evidence is sufficient.",
-            {"question": question, "evidence": evidence, "previous_queries": previous_queries},
+        result = self.ask(
+            "Rewrite the proposed answer as self-contained atomic factual sentences, using the question to "
+            "resolve references. main_claims state that the answer satisfies the relation the question asks "
+            "about, one per answer item. condition_claims restate other descriptive conditions the question "
+            "gives about the answer. Preserve entity roles, negation, numbers, comparisons and uncertainty. "
+            "Do not add facts or names absent from the question and answer. "
+            'Return {"main_claims":["sentence"],"condition_claims":["sentence"]}.',
+            {"question": question, "proposed_answer": answer},
         )
+        main, conditions = result.get("main_claims"), result.get("condition_claims") or []
+        if not isinstance(main, list) or not main or not isinstance(conditions, list):
+            raise ModelError("Claim conversion must return a nonempty main_claims list.")
+        return validate_claims([{"claim": c, "role": "main"} for c in main]
+                               + [{"claim": c, "role": "condition"} for c in conditions])
 
     def repair_query(self, question, answer, unsupported, evidence, previous_queries):
         return self._query(

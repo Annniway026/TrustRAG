@@ -2,8 +2,9 @@
 
 import re
 from importlib.metadata import version
+from .adaptive import demonstrations
 
-from .models import ModelError, ROUTES
+from .models import ModelError, validate_claims
 
 
 def optional_text(text):
@@ -13,38 +14,62 @@ def optional_text(text):
     return None if text.casefold().rstrip(".!") in {"unanswerable", "unknown", "none"} else text
 
 
-def parse_route(text):
-    route = text.strip().casefold().rstrip(".! ")
-    if route not in ROUTES:
-        raise ModelError(f"FLAN-T5 returned an invalid route: {text[:120]!r}")
-    return route
+CLAIM_TAG = re.compile(r"(?:^|(?<=\s))(main|condition)\s*:", re.IGNORECASE)
+
+# The T5 vocabulary has no newline token: newlines in the prompt are read as spaces and
+# the decoder cannot emit them, so claims are delimited by inline "main:"/"condition:" tags.
+# Few-shot examples are deliberately disjoint from tests/fixtures/claim_conversion.json.
+CLAIM_INSTRUCTION = (
+    "Rewrite the proposed answer as self-contained factual claims. "
+    "Start each claim with a tag. main: states that the answer satisfies what the question asks, "
+    "one claim per answer item. condition: restates another descriptive detail the question gives. "
+    "Keep negation, numbers, comparisons and uncertainty. "
+    "Do not add facts or names that are not in the question or answer.\n\n"
+    "Question: Which physicist born in Ulm developed the theory of relativity?\n"
+    "Proposed answer: Albert Einstein\n"
+    "Claims: main: Albert Einstein developed the theory of relativity. "
+    "condition: Albert Einstein was born in Ulm.\n\n"
+    "Question: In which city was the composer of the opera Carmen born?\n"
+    "Proposed answer: Paris\n"
+    "Claims: main: The composer of the opera Carmen was born in Paris.\n\n"
+    "Question: Which river is longer, the Thames or the Severn?\n"
+    "Proposed answer: the Severn\n"
+    "Claims: main: The Severn is longer than the Thames.\n\n"
+    "Question: Was the old bridge, which crosses the canal, completed before 1900?\n"
+    "Proposed answer: no\n"
+    "Claims: main: The old bridge was not completed before 1900. "
+    "condition: The old bridge crosses the canal.\n\n"
+    "Question: Which two ingredients does the bakery's oldest recipe use?\n"
+    "Proposed answer: rye flour and honey\n"
+    "Claims: main: The bakery's oldest recipe uses rye flour. "
+    "main: The bakery's oldest recipe uses honey."
+)
 
 
 def parse_claims(text):
-    claims = [re.sub(r"^(?:[-*]|\d+[.)])\s*", "", line.strip()).strip()
-              for line in text.splitlines() if line.strip()]
-    if not claims or any(optional_text(claim) is None for claim in claims):
-        raise ModelError("FLAN-T5 did not produce factual claims.")
-    return list(dict.fromkeys(claims))
-
-
-def choice_prefixes(sequences):
-    allowed = {}
-    for sequence in sequences:
-        for offset, token in enumerate(sequence):
-            allowed.setdefault(tuple(sequence[:offset]), set()).add(token)
-    return {prefix: sorted(tokens) for prefix, tokens in allowed.items()}
+    """Parse tagged claims; untagged output (older prompts) is split by line and gated as main."""
+    parts = CLAIM_TAG.split(text)
+    if len(parts) == 1:
+        claims = [re.sub(r"^(?:[-*]|\d+[.)])\s*", "", line.strip()).strip()
+                  for line in text.splitlines() if line.strip()]
+        return validate_claims(claims)
+    if parts[0].strip():
+        raise ModelError(f"FLAN-T5 claims contain untagged text: {parts[0].strip()[:120]!r}")
+    return validate_claims([{"claim": claim, "role": role.casefold()}
+                            for role, claim in zip(parts[1::2], parts[2::2], strict=True)])
 
 
 class FlanT5Model:
     def __init__(self, model_name, revision, cache_dir, max_tokens, max_input_tokens,
-                 device="auto", dtype="auto"):
+                 device="auto", dtype="auto", dataset=None):
         try:
             import torch
             from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
         except ImportError as error:
             raise ModelError("Install requirements-model.txt before running FLAN-T5.") from error
         self.torch = torch
+        # Selects the official Adaptive-RAG few-shot prompts for QA and IRCoT reasoning.
+        self.adaptive_dataset = dataset
         self.max_tokens = max_tokens
         self.max_input_tokens = max_input_tokens
         self.device = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
@@ -67,13 +92,16 @@ class FlanT5Model:
             "model_version": getattr(self.model.config, "_commit_hash", None) or revision,
             "device": self.device, "dtype": self.dtype, "max_input_tokens": max_input_tokens,
             "decoding": "greedy", "prompt_version": "flan-text-v1",
-            "router_decoding": "constrained-direct-single-multi",
-            "role_output_limits": {"route": 8, "answer": 64, "claims": 160, "query": 64, "revise": 64},
+            "claim_conversion_version": "tagged-fewshot-v3",
+            "role_output_limits": {"answer": 200, "reasoning": 200, "claims": 160, "query": 64, "revise": 64},
             "torch": version("torch"), "transformers": version("transformers"),
         }
 
-    def generate(self, instruction, fields, label, output_limit, choices=None):
+    def generate(self, instruction, fields, label, output_limit, require_complete=False):
         prompt = instruction + "\n\n" + "\n\n".join(f"{key}:\n{value}" for key, value in fields) + f"\n\n{label}:"
+        return self.generate_prompt(prompt, output_limit, require_complete)
+
+    def generate_prompt(self, prompt, output_limit, require_complete=False, allow_empty=False):
         inputs = self.tokenizer(prompt, return_tensors="pt", truncation=False)
         count = inputs["input_ids"].shape[1]
         if count > self.max_input_tokens:
@@ -81,51 +109,51 @@ class FlanT5Model:
             # discard evidence here while the verifier still sees all passages.
             raise ModelError(f"FLAN-T5 input has {count} tokens, exceeding {self.max_input_tokens}; lower context-chars or increase max-input-tokens.")
         inputs = {key: tensor.to(self.device) for key, tensor in inputs.items()}
-        options = {}
-        if choices:
-            sequences = [self.tokenizer.encode(choice, add_special_tokens=True) for choice in choices]
-            allowed = choice_prefixes(sequences)
-            def allowed_tokens(batch_id, prefix):
-                # T5 starts the decoder with one pad token; it is not part of the label.
-                return allowed.get(tuple(prefix.tolist()[1:]), [self.tokenizer.eos_token_id])
-            options["prefix_allowed_tokens_fn"] = allowed_tokens
         with self.torch.inference_mode():
             generated = self.model.generate(**inputs, do_sample=False, num_beams=1,
-                                            max_new_tokens=min(self.max_tokens, output_limit), **options)
+                                            max_new_tokens=min(self.max_tokens, output_limit))
         if self.device == "cuda":
             self.torch.cuda.synchronize()
+        if require_complete and generated[0][-1].item() != self.tokenizer.eos_token_id:
+            raise ModelError("FLAN-T5 claim conversion reached its output limit; claims may be incomplete.")
         text = self.tokenizer.decode(generated[0], skip_special_tokens=True).strip()
-        if not text:
+        if not text and not allow_empty:
             raise ModelError("FLAN-T5 returned empty text.")
         return text
 
-    def route(self, question):
-        return parse_route(self.generate(
-            "Choose a question answering strategy. Reply direct for stable common knowledge; "
-            "single for a fact found in one passage; multi for connecting facts across passages. "
-            "Output exactly one word: direct, single, or multi.",
-            [("Question", question)], "Strategy", 8, choices=ROUTES))
-
     def answer(self, question, evidence):
-        instruction = "Answer the question with a short answer. If the answer cannot be determined, output unanswerable."
-        fields = [("Question", question)]
-        if evidence is not None:
-            instruction += " Use only the evidence below."
-            fields.append(("Evidence", "\n\n".join(evidence)))
-        return optional_text(self.generate(instruction, fields, "Answer", 64))
+        # nor_qa uses the no-context prompt; oner_qa and the IRCoT final reader use the context prompt.
+        return optional_text(self.qa_generate(question, evidence, [], "direct" if evidence is None else "answer"))
+
+    def qa_generate(self, question, evidence, sentences, kind):
+        if not self.adaptive_dataset:
+            raise ModelError("FLAN-T5 needs a dataset to select the official Adaptive-RAG prompts.")
+        prefix = "Answer the following question" + (" by reasoning step-by-step." if kind == "cot" else ".")
+        context = "\n\n".join(evidence or [])
+        test = (context + "\n\n" if context else "") + f"Q: {prefix}\n{question}\nA: " + " ".join(sentences)
+        examples = demonstrations(self.adaptive_dataset, kind)
+        # Upstream removes whole demonstrations from the front to fit the model budget.
+        while examples and len(self.tokenizer.encode("\n\n\n".join(examples + [test]))) + 200 > self.max_input_tokens:
+            examples.pop(0)
+        return self.generate_prompt("\n\n\n".join(examples + [test]), 200, allow_empty=kind == "cot")
+
+    def reason(self, question, evidence, sentences):
+        text = self.qa_generate(question, evidence, sentences, "cot")
+        # The official implementation keeps only the first spaCy sentence.
+        try:
+            import spacy
+            if not hasattr(self, "sentence_splitter"):
+                self.sentence_splitter = spacy.load("en_core_web_sm")
+            return next(iter(self.sentence_splitter(text).sents)).text.strip()
+        except (ImportError, OSError) as error:
+            raise ModelError("IRCoT needs spaCy en_core_web_sm; install requirements-model.txt and run python -m spacy download en_core_web_sm.") from error
+        except StopIteration:
+            return None
 
     def claims(self, question, answer):
         return parse_claims(self.generate(
-            "Rewrite the answer as self-contained factual sentences. Use the question to resolve references. "
-            "Include every fact in the answer. Output one sentence per line, without explanations.",
-            [("Question", question), ("Answer", answer)], "Statements", 160))
-
-    def followup(self, question, evidence, previous_queries):
-        return optional_text(self.generate(
-            "Write one short search query for the next missing fact needed to answer the question. "
-            "Use named entities in the evidence. Avoid previous queries. If the evidence is sufficient, output none.",
-            [("Question", question), ("Previous queries", "\n".join(previous_queries)),
-             ("Evidence", "\n\n".join(evidence))], "Search query", 64))
+            CLAIM_INSTRUCTION, [("Question", question), ("Proposed answer", answer)], "Claims", 160,
+            require_complete=True))
 
     def repair_query(self, question, answer, unsupported, evidence, previous_queries):
         return optional_text(self.generate(

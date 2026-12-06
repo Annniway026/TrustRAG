@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "data_root": "data/experiment",
+  "output_root": "runs/plan-c-adaptive-rag",
+  "datasets": [
+    "squad",
+    "nq",
+    "triviaqa",
+    "musique",
+    "hotpotqa",
+    "2wikimultihopqa"
+  ],
+  "model": {
+    "backend": "flan-t5",
+    "model": "google/flan-t5-xl",
+    "model-version": "7d6315df2c2fb742f0f5b556879d730926ca9001",
+    "device": "auto",
+    "dtype": "auto",
+    "max-input-tokens": 6000,
+    "max-tokens": 350,
+    "minicheck": "roberta-large"
+  },
+  "retrieval": {
+    "top-k": 15,
+    "multi-top-k": 6,
+    "max-hops": 10,
+    "max-paragraphs": 15,
+    "context-chars": 18000
+  },
+  "seed": 42,
+  "phases": {
+    "smoke": {
+      "split": "pilot",
+      "sample": 1,
+      "systems": [
+        "single-step"
+      ],
+      "k": [
+        0
+      ],
+      "threshold": [
+        0.5
+      ]
+    },
+    "pilot": {
+      "split": "pilot",
+      "sample": 3,
+      "systems": [
+        "no-retrieval",
+        "single-step",
+        "multi-step",
+        "adaptive",
+        "trustrag",
+        "verifier-only"
+      ],
+      "k": [
+        1
+      ],
+      "threshold": [
+        0.5
+      ]
+    },
+    "dev": {
+      "split": "dev",
+      "sample": 30,
+      "systems": [
+        "no-retrieval",
+        "single-step",
+        "multi-step",
+        "adaptive",
+        "trustrag",
+        "verifier-only"
+      ],
+      "k": [
+        1
+      ],
+      "threshold": [
+        0.4,
+        0.5,
+        0.6
+      ]
+    },
+    "final": {
+      "split": "final",
+      "sample": 50,
+      "systems": [
+        "no-retrieval",
+        "single-step",
+        "multi-step",
+        "adaptive",
+        "trustrag",
+        "verifier-only"
+      ],
+      "k": [
+        1
+      ],
+      "threshold": [
+        0.5
+      ]
+    },
+    "ablation": {
+      "split": "final",
+      "sample": 30,
+      "systems": [
+        "trustrag",
+        "verifier-only"
+      ],
+      "k": [
+        0,
+        2
+      ],
+      "threshold": [
+        0.5
+      ]
+    },
+    "router-train": {
+      "split": "dev",
+      "systems": [
+        "no-retrieval",
+        "single-step",
+        "multi-step"
+      ],
+      "k": [
+        0
+      ],
+      "threshold": [
+        0.5
+      ]
+    }
+  },
+  "adaptive": {
+    "classifier-checkpoint": ".checkpoints/adaptive-classifier"
+  }
+}

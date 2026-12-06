@@ -10,7 +10,7 @@ from pathlib import Path
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--root", type=Path, default=Path("runs/experiment"))
-    cli.add_argument("--phase", choices=("smoke", "pilot", "dev", "final"), default="final")
+    cli.add_argument("--phase", choices=("smoke", "pilot", "dev", "final", "ablation"), default="final")
     cli.add_argument("--base-url", required=True)
     cli.add_argument("--model", required=True)
     cli.add_argument("--model-version", required=True)

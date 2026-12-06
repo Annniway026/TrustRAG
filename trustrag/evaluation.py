@@ -7,7 +7,7 @@ from statistics import mean, median
 
 from .experiment import faithfulness_input, fingerprint
 
-CHAT_CALLS = ("router", "draft", "followup", "claim_conversion", "repair_query", "revise")
+CHAT_CALLS = ("router", "draft", "reasoning", "claim_conversion", "repair_query", "revise")
 
 
 def normalize(answer):
@@ -96,6 +96,8 @@ def comparison_key(manifest):
         manifest.get("dtype"), manifest.get("device"), manifest.get("max_input_tokens"),
         manifest.get("prompt_version"), manifest.get("router_decoding"), manifest.get("decoding"),
         fingerprint(manifest.get("role_output_limits")),
+        settings.get("multi_top_k", 6), settings.get("max_paragraphs", 15),
+        manifest.get("router"), fingerprint(manifest.get("classifier")),
     )
 
 

@@ -18,9 +18,20 @@ PASSAGES = (
 )
 
 
-class DemoModel:
+class DemoRouter:
+    """Fixture stand-in for the fine-tuned A/B/C complexity classifier."""
+
+    metadata = {"checkpoint_sha256": None, "protocol": "fixture"}
+
     def route(self, question):
         return {DIRECT: "direct", SINGLE: "single", MULTI: "multi", MISSING: "single"}[question]
+
+
+class DemoModel:
+    def reason(self, question, evidence, sentences):
+        if question == MULTI and not sentences:
+            return "Marie Curie was born in Warsaw."
+        return "So the answer is: " + (self.answer(question, evidence) or "unknown") + "."
 
     def answer(self, question, evidence):
         if question == DIRECT:
@@ -38,9 +49,6 @@ class DemoModel:
             MULTI: "Marie Curie was born in {}.",
         }[question]
         return [template.format(answer)]
-
-    def followup(self, question, evidence, previous_queries):
-        return "Warsaw city Poland" if question == MULTI else None
 
     def repair_query(self, question, answer, unsupported, evidence, previous_queries):
         return {DIRECT: "Paris France capital", MULTI: "Warsaw city Poland"}.get(question)

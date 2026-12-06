@@ -15,6 +15,16 @@ from trustrag.__main__ import parser as run_parser, settings_grid, validate_run
 from trustrag.data import DATASETS, Retriever
 from trustrag.experiment import source_version
 
+PHASES = ("smoke", "router-train", "pilot", "dev", "final", "ablation")
+# Phases that must run under the frozen final settings. The ablation phase (for example a K sweep on a
+# subset of the final questions) shares the freeze but has its own question selection.
+FROZEN_PHASES = ("final", "ablation")
+
+
+def matches_freeze(saved, frozen, phase):
+    keys = frozen.keys() if phase == "final" else frozen.keys() - {"selection"}
+    return all(saved.get(key) == frozen[key] for key in keys)
+
 
 def build_plan(config, phase, datasets=None, sample=None):
     root = Path(config["data_root"])
@@ -23,7 +33,7 @@ def build_plan(config, phase, datasets=None, sample=None):
     if not selected or len(set(selected)) != len(selected) or set(selected) - set(DATASETS):
         raise ValueError("Provide unique, supported datasets")
     options = config["phases"][phase]
-    if phase == "final" and len(options["threshold"]) != 1:
+    if phase in FROZEN_PHASES and len(options["threshold"]) != 1:
         raise ValueError("Freeze one threshold on dev before final evaluation")
     plan = []
     for dataset in selected:
@@ -48,7 +58,7 @@ def build_plan(config, phase, datasets=None, sample=None):
                    "--split", f"{split}-{manifest['mode']}", "--questions", audited[split]["path"],
                    "--index", index["path"], "--output", str(db), "--seed", str(config["seed"]),
                    "--sample", str(count), "--retry-errors"]
-        for key, value in (config["model"] | config["retrieval"]).items():
+        for key, value in (config["model"] | config["retrieval"] | config.get("adaptive", {})).items():
             if value is not None:
                 command += ["--" + key, str(value)]
         for key in ("systems", "k", "threshold"):
@@ -67,7 +77,7 @@ def build_plan(config, phase, datasets=None, sample=None):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--config", type=Path, default=Path("configs/experiment.json"))
-    cli.add_argument("--phase", choices=("smoke", "pilot", "dev", "final"), default="smoke")
+    cli.add_argument("--phase", choices=PHASES, default="smoke")
     cli.add_argument("--datasets", nargs="+", choices=DATASETS)
     cli.add_argument("--sample", type=int)
     cli.add_argument("--execute", action="store_true", help="Without this flag only audit and write a concrete run plan")
@@ -96,6 +106,13 @@ def main():
               "workflow_sha256": {p.name: sha256(p) for p in sorted(Path("scripts").glob("*experiment.py"))},
               "data_manifest_sha256": sha256(Path(config["data_root"]) / "manifest.json"),
               "selection": [{"dataset": p["dataset"], "questions": p["questions"]} for p in plan]}
+    checkpoint = Path(config.get("adaptive", {}).get("classifier-checkpoint", ".checkpoints/adaptive-classifier"))
+    requires_classifier = bool(set(config["phases"][args.phase]["systems"]) & {"adaptive", "trustrag"})
+    if requires_classifier and (args.execute or args.freeze) and not checkpoint.is_dir():
+        raise ValueError(f"Train or import the Adaptive-RAG classifier at {checkpoint} before this phase; see ADAPTIVE_RAG.md")
+    if checkpoint.is_dir():
+        from trustrag.adaptive import checkpoint_digest
+        frozen["classifier_sha256"] = checkpoint_digest(checkpoint)
     freeze_path = root / "frozen.json"
     if args.freeze:
         if args.phase != "final":
@@ -103,9 +120,9 @@ def main():
         if freeze_path.exists() and json.loads(freeze_path.read_text(encoding="utf-8")) != frozen:
             raise ValueError("Existing freeze differs; choose a new output_root")
         freeze_path.write_text(json.dumps(frozen, indent=2), encoding="utf-8")
-    if args.phase == "final" and args.execute:
-        if not freeze_path.exists() or json.loads(freeze_path.read_text(encoding="utf-8")) != frozen:
-            raise ValueError("Final requires a matching --freeze snapshot after dev selection")
+    if args.phase in FROZEN_PHASES and args.execute:
+        if not freeze_path.exists() or not matches_freeze(json.loads(freeze_path.read_text(encoding="utf-8")), frozen, args.phase):
+            raise ValueError(f"{args.phase.capitalize()} requires a matching --freeze snapshot after dev selection")
     (root / f"{args.phase}-plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     print(json.dumps({"datasets": len(plan), "executions": sum(p["executions"] for p in plan),
                       "plan": str(root / f"{args.phase}-plan.json"), "execute": args.execute}, indent=2))

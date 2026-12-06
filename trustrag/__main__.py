@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .data import CORPUS_FORMATS, DATASETS, Retriever, build_index, read_questions
-from .demo import PASSAGES, QUESTIONS, DemoModel, DemoVerifier
+from .demo import PASSAGES, QUESTIONS, DemoModel, DemoRouter, DemoVerifier
 from .evaluation import build_report
 from .experiment import connect, encode, execute, load_runs, open_existing, source_version
 from .models import ChatModel, ModelError, MiniCheckVerifier
@@ -44,9 +44,12 @@ def parser():
     run.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS[:5]))
     run.add_argument("--k", nargs="+", type=int, default=[1])
     run.add_argument("--threshold", nargs="+", type=float, default=[0.5])
-    run.add_argument("--top-k", type=int, default=3)
-    run.add_argument("--max-hops", type=int, default=2)
-    run.add_argument("--context-chars", type=int, default=5000)
+    run.add_argument("--top-k", type=int, default=15)
+    run.add_argument("--multi-top-k", type=int, default=6)
+    run.add_argument("--max-paragraphs", type=int, default=15)
+    run.add_argument("--classifier-checkpoint", type=Path, default=Path(".checkpoints/adaptive-classifier"))
+    run.add_argument("--max-hops", type=int, default=10)
+    run.add_argument("--context-chars", type=int, default=18000)
     run.add_argument("--sample", type=int)
     run.add_argument("--seed", type=int, default=42)
     run.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
@@ -55,7 +58,7 @@ def parser():
     run.add_argument("--backend", choices=("chat-completions", "flan-t5"), default="chat-completions")
     run.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     run.add_argument("--dtype", choices=("auto", "float32", "bfloat16"), default="auto")
-    run.add_argument("--max-input-tokens", type=int, default=2048)
+    run.add_argument("--max-input-tokens", type=int, default=6000)
     run.add_argument("--max-tokens", type=int, default=350)
     run.add_argument("--timeout", type=float, default=120)
     run.add_argument("--minicheck", default="flan-t5-large")
@@ -94,7 +97,7 @@ def validate_base_url(url):
 
 
 def validate_run(args):
-    if any(value <= 0 for value in (args.top_k, args.max_hops, args.context_chars, args.max_tokens, args.timeout, args.max_input_tokens)):
+    if any(value <= 0 for value in (args.top_k, args.multi_top_k, args.max_paragraphs, args.max_hops, args.context_chars, args.max_tokens, args.timeout, args.max_input_tokens)):
         raise ValueError("top-k, max-hops, context-chars, max-tokens and timeout must be positive.")
     if any(k < 0 for k in args.k):
         raise ValueError("Correction budgets must be nonnegative.")
@@ -107,17 +110,22 @@ def validate_run(args):
     validate_base_url(args.base_url)
 
 
-def settings_grid(systems, budgets, thresholds, top_k, max_hops, context_chars):
+def settings_grid(systems, budgets, thresholds, top_k, max_hops, context_chars, multi_top_k=6, max_paragraphs=15):
     for system in dict.fromkeys(systems):
         active_budgets = dict.fromkeys(budgets) if system in VERIFYING else [0]
         active_thresholds = dict.fromkeys(thresholds) if system in VERIFYING else [0.0]
         for k in active_budgets:
             for threshold in active_thresholds:
-                yield Settings(system, top_k, max_hops, context_chars, k, threshold)
+                yield Settings(system, top_k, max_hops, context_chars, k, threshold, multi_top_k, max_paragraphs)
 
 
 def run_matrix(args):
     validate_run(args)
+    from .adaptive import ComplexityClassifier, checkpoint_digest
+    adaptive = bool(set(args.systems) & {"adaptive", "trustrag"})
+    # Fail before loading the large generator if training has not been completed.
+    if adaptive:
+        checkpoint_digest(args.classifier_checkpoint)
     questions = read_questions(args.questions)
     if args.sample is not None and args.sample < len(questions):
         selection = set(random.Random(args.seed).sample(range(len(questions)), args.sample))
@@ -125,15 +133,23 @@ def run_matrix(args):
     if args.backend == "flan-t5":
         from .flan_t5 import FlanT5Model
         model = FlanT5Model(args.model, args.model_version, args.cache_dir, args.max_tokens,
-                            args.max_input_tokens, args.device, args.dtype)
+                            args.max_input_tokens, args.device, args.dtype, args.dataset)
+        model.metadata.update(prompt_version="adaptive-rag-official-fewshot-v1",
+                              qa_output_limit=200, sentence_splitter="spacy-en_core_web_sm")
     else:
         model = ChatModel(args.base_url, args.model, args.timeout, args.max_tokens)
     uses_verifier = bool(set(args.systems) & VERIFYING)
+    router = ComplexityClassifier(args.classifier_checkpoint, args.device) if adaptive else None
     verifier = MiniCheckVerifier(args.minicheck, args.cache_dir) if uses_verifier else None
     metadata = {
         "backend": args.backend, "model": args.model, "model_version": args.model_version,
         "max_tokens": args.max_tokens,
         "code_sha256": source_version(), "sample_seed": args.seed, "sample_requested": args.sample,
+        "router": "classifier",
+        "router_decoding": "question-only-ABC-greedy",
+        "classifier": router.metadata if router else (
+            {"checkpoint_sha256": checkpoint_digest(args.classifier_checkpoint), "protocol": "question-only-ABC-v1", "max_input_tokens": 384}
+            if args.classifier_checkpoint.is_dir() else None),
     }
     if args.backend == "flan-t5":
         metadata.update(model.metadata)
@@ -143,10 +159,10 @@ def run_matrix(args):
     with ExitStack() as stack:
         conn = stack.enter_context(closing(connect(args.output)))
         retriever = stack.enter_context(closing(Retriever(args.index))) if args.index else None
-        for settings in settings_grid(args.systems, args.k, args.threshold, args.top_k, args.max_hops, args.context_chars):
+        for settings in settings_grid(args.systems, args.k, args.threshold, args.top_k, args.max_hops, args.context_chars, args.multi_top_k, args.max_paragraphs):
             run_metadata = metadata | {"minicheck": args.minicheck if settings.system in VERIFYING else None}
             result = execute(conn, args.dataset, args.split, questions, settings, model, verifier,
-                             retriever, run_metadata, args.retry_errors)
+                             retriever, run_metadata, args.retry_errors, router)
             results.append(result)
             print(f"{result['system']} K={result['k']}: {result['ok']} completed, {result['error']} failed", file=sys.stderr)
     emit(results)
@@ -169,7 +185,7 @@ def run_demo(output):
     with closing(connect(output)) as conn, closing(Retriever(index_file)) as retriever:
         results = [
             execute(conn, "demo", "fixture", questions, settings, DemoModel(), DemoVerifier(), retriever,
-                    {"backend": "fixture", "code_sha256": source_version()}, False)
+                    {"backend": "fixture", "code_sha256": source_version()}, False, DemoRouter())
             for settings in settings_grid(SYSTEMS, [0, 1, 2], [0.5], 2, 2, 2500)
         ]
         runs = list(load_runs(conn, [result["run_id"] for result in results]))

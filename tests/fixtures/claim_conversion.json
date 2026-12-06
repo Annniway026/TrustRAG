@@ -1,0 +1,44 @@
+[
+  {
+    "id": "target-relation",
+    "question": "What American professional Hawaiian surfer born 18 October 1992 won the Rip Curl Pro Portugal?",
+    "answer": "John John Florence",
+    "review": "Must state that John John Florence won the Rip Curl Pro Portugal. Preserve the identifying surfer and birth-date conditions; a biography alone is insufficient."
+  },
+  {
+    "id": "entity-roles",
+    "question": "Which town near the county border with North Yorkshire was this Lancashire mill (closed in 1979 and demolished) located?",
+    "answer": "Barnoldswick",
+    "review": "The mill was located in Barnoldswick, a town near the border with North Yorkshire. Closure and demolition describe the mill, not the town. Do not invent the mill's name."
+  },
+  {
+    "id": "comparison",
+    "question": "Which band opened for more major international acts, Blessid Union of Souls or Blue Peter?",
+    "answer": "Blue Peter",
+    "review": "Blue Peter opened for more major international acts than Blessid Union of Souls. Both sides and the direction of comparison are required."
+  },
+  {
+    "id": "multiple-facts",
+    "question": "What are 3 other common forms of bad antibiotic practices?",
+    "answer": "incorrect dosage and administration, or failure to rest for sufficient recovery",
+    "review": "Preserve incorrect dosage, incorrect administration and failure to rest for sufficient recovery as bad antibiotic practices. Do not drop list items or invent a third item to satisfy the question."
+  },
+  {
+    "id": "quantity",
+    "question": "How many Independence Day celebrations does Seattle have yearly?",
+    "answer": "two",
+    "review": "Seattle has two Independence Day celebrations yearly. Preserve the count and yearly scope."
+  },
+  {
+    "id": "negative-answer",
+    "question": "Did Dana win the 2010 race?",
+    "answer": "No",
+    "review": "Dana did not win the 2010 race. Do not turn the negative answer into a positive claim."
+  },
+  {
+    "id": "uncertainty",
+    "question": "Where was Dana born?",
+    "answer": "Possibly Paris",
+    "review": "Dana was possibly born in Paris. Do not remove uncertainty or add a country."
+  }
+]

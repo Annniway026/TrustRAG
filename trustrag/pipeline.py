@@ -3,6 +3,9 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from time import perf_counter
+import re
+
+from .models import main_claims, validate_claims
 
 SYSTEMS = ("no-retrieval", "single-step", "multi-step", "adaptive", "trustrag", "verifier-only")
 FIXED_ROUTES = {"no-retrieval": "direct", "single-step": "single", "multi-step": "multi",
@@ -18,6 +21,8 @@ class Settings:
     max_context_chars: int
     k: int
     threshold: float
+    multi_top_k: int = 6
+    max_paragraphs: int = 15
 
 
 @dataclass
@@ -28,6 +33,8 @@ class Trace:
     reason: str | None = None
     contexts: list[dict] = field(default_factory=list)
     searches: list[dict] = field(default_factory=list)
+    reasoning: list[str] = field(default_factory=list)
+    retrieval_stop: str | None = None
     verifications: list[dict] = field(default_factory=list)
     calls: Counter = field(default_factory=Counter)
     stage_ms: Counter = field(default_factory=Counter)
@@ -52,7 +59,8 @@ class Trace:
 def context_window(passages, budget):
     contexts = []
     for passage in passages:
-        text = "\n".join(part for part in (passage.title, passage.text) if part)
+        paragraph = " ".join(passage.text.split(" ")[:350]).strip()
+        text = paragraph if paragraph.startswith("Wikipedia Title: ") else f"Wikipedia Title: {passage.title}\n{paragraph}"
         remainder = budget - (2 if contexts else 0)
         if remainder <= 0:
             break
@@ -70,8 +78,8 @@ def query_key(query):
     return " ".join(query.rstrip(" ?.!").casefold().split())
 
 
-def search(retriever, query, passages, settings, trace, phase):
-    results = trace.call("retrieve", retriever.search, query, settings.top_k)
+def search(retriever, query, passages, settings, trace, phase, top_k=None):
+    results = trace.call("retrieve", retriever.search, query, top_k or settings.top_k)
     previous_ids = {passage.id for passage in passages}
     new_passages = [passage for passage in results if passage.id not in previous_ids]
     trace.searches.append({"phase": phase, "query": query, "ids": [p.id for p in results],
@@ -79,29 +87,45 @@ def search(retriever, query, passages, settings, trace, phase):
     return new_passages
 
 
-def run(question, settings, retriever, model, verifier, trace):
+def factual_query(question, sentences):
+    # Same filtering as upstream ircot.is_reasoning_sentence.
+    factual = [s for s in sentences if not s.lower().startswith(
+        ("thus ", "thus,", "so ", "so,", "that is,", "therefore", "hence"))
+        and not re.match(r"(.*)(\d[\d,]*\.?\d+|\d+) ([+-]) (\d[\d,]*\.?\d+|\d+) = (\d[\d,]*\.?\d+|\d+)(.*)", s)]
+    return factual[-1].strip() if factual and factual[-1].strip() else question
+
+
+def run(question, settings, retriever, model, verifier, trace, router=None):
     system = settings.system
-    trace.route = FIXED_ROUTES.get(system) or trace.call("router", model.route, question)
+    if system in FIXED_ROUTES:
+        trace.route = FIXED_ROUTES[system]
+    elif router is None:
+        raise ValueError(f"{system} requires the fine-tuned Adaptive-RAG complexity classifier.")
+    else:
+        trace.route = trace.call("router", router.route, question)
     passages = []
     queries = []
-    if trace.route != "direct":
+    if trace.route == "single":
         queries.append(question)
-        passages = search(retriever, question, passages, settings, trace, "initial")
+        passages = search(retriever, question, passages, settings, trace, "initial")[:settings.max_paragraphs]
     if trace.route == "multi":
-        for _ in range(settings.max_hops - 1):
-            contexts = context_window(passages, settings.max_context_chars)
-            query = trace.call("followup", model.followup, question, context_text(contexts), queries)
-            if not query or query_key(query) in set(map(query_key, queries)):
-                break
+        for _ in range(settings.max_hops):
+            query = factual_query(question, trace.reasoning)
             queries.append(query)
-            added = search(retriever, query, passages, settings, trace, "initial")
+            added = search(retriever, query, passages, settings, trace, "initial", settings.multi_top_k)
+            passages = (passages + added)[:settings.max_paragraphs]
+            contexts = context_window(passages, settings.max_context_chars)
+            sentence = trace.call("reasoning", model.reason, question, context_text(contexts), trace.reasoning)
+            trace.reasoning.append(sentence or "")
             trace.retrieve_generate_steps += 1
-            if not added:
+            if not sentence or re.match(r".* answer is:? (.*)\.?", sentence):
+                trace.retrieval_stop = "answer_marker" if sentence else "empty_reasoning"
                 break
-            passages.extend(added)
+        else:
+            trace.retrieval_stop = "max_sentences"
 
     trace.contexts = context_window(passages, settings.max_context_chars)
-    if trace.route != "direct":
+    if trace.route == "single":
         trace.retrieve_generate_steps += 1
     evidence = None if trace.route == "direct" else context_text(trace.contexts)
     trace.draft = trace.call("draft", model.answer, question, evidence)
@@ -114,21 +138,26 @@ def run(question, settings, retriever, model, verifier, trace):
 
 def verify(question, answer, contexts, settings, model, verifier, trace):
     claims = trace.call("claim_conversion", model.claims, question, answer) if answer else []
+    if answer:
+        claims = validate_claims(claims)
+    texts = [item["claim"] for item in claims]
     if claims and contexts:
-        scores = trace.call("verifier", verifier.scores, claims, context_text(contexts))
+        scores = trace.call("verifier", verifier.scores, texts, context_text(contexts))
         trace.calls["claims_scored"] += len(claims)
     else:
         scores = [None] * len(claims)
     checked = [
-        {"claim": claim, "score": score, "supported": score is not None and score >= settings.threshold}
-        for claim, score in zip(claims, scores, strict=True)
+        {"claim": item["claim"], "role": item["role"], "score": score,
+         "supported": score is not None and score >= settings.threshold}
+        for item, score in zip(claims, scores, strict=True)
     ]
     trace.verifications.append({
         "round": trace.correction_rounds, "answer": answer, "claims": checked,
         "passage_ids": [p["id"] for p in contexts],
         "status": "no_answer" if answer is None else "checked" if contexts else "no_evidence",
     })
-    return [item["claim"] for item in checked if not item["supported"]]
+    # Only main claims gate acceptance and drive repair; condition claims are recorded for analysis.
+    return main_claims([item for item in checked if not item["supported"]])
 
 
 def verify_and_correct(question, settings, retriever, model, verifier, trace, passages, queries):

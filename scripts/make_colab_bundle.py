@@ -1,9 +1,9 @@
-"""Pack the current six-benchmark pipeline and prepared data for Google Colab.
+"""Pack code, prepared data and classifier training data for the Plan C Colab notebook.
 
-Model weights and NLTK data are not included; Colab downloads them at pinned
-revisions. See PIPELINE.md for setup and run commands.
+Model weights are not included; the notebook downloads them at pinned revisions.
+Upload the ZIP together with TrustRAG_PlanC.ipynb (see COLAB.md).
 
-    python -m scripts.make_colab_bundle --output runs/trustrag-six-datasets.zip
+    python -m scripts.make_colab_bundle
 """
 
 import argparse
@@ -14,22 +14,25 @@ from pathlib import Path
 from scripts.preparation import sha256
 
 
-CODE = ("trustrag", "scripts", "tests", "configs")
+CODE = ("trustrag", "scripts", "tests", "configs", "labels")
 FILES = (
-    "README.md", "PIPELINE.md",
+    "README.md", "PIPELINE.md", "CLAIM_CONVERSION.md", "ADAPTIVE_RAG.md", "COLAB.md",
     "requirements-model.txt", "requirements-model-lock.txt", "requirements-ragas.txt",
+    "data/classifier/official-flan_t5_xl-binary_silver.json",
+    "data/classifier/official-flan_t5_xl-binary_silver.manifest.json",
 )
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--output", type=Path, default=Path("runs/trustrag-six-datasets.zip"))
+    cli.add_argument("--output", type=Path, default=Path("dist/TrustRAG_PlanC_bundle.zip"))
     args = cli.parse_args()
-    paths = [Path(name) for name in FILES]
     if not Path("data/experiment/manifest.json").is_file():
         cli.error("Run python -m scripts.prepare_experiment first")
-    paths += sorted(p for p in Path("data/experiment").rglob("*") if p.is_file())
-    paths += [Path("data/upstream/processed_data.tar.gz")]
+    paths = [Path(name) for name in FILES]
+    # Upstream processed_data is only needed to re-prepare splits, which the notebook never does.
+    paths += sorted(p for p in Path("data/experiment").rglob("*")
+                    if p.is_file() and "processed_data" not in p.parts)
     for directory in CODE:
         paths += sorted(p for p in Path(directory).rglob("*")
                         if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc")
