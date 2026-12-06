@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -11,6 +12,92 @@ ROUTES = ("direct", "single", "multi")
 
 class ModelError(RuntimeError):
     """An inference request failed or did not follow its response schema."""
+
+
+HOLISTIC_CLAIM_INSTRUCTION = (
+    "Rewrite the question and its answer as one complete declarative sentence. Keep every entity, "
+    "comparison and condition from the question, so the sentence can be checked on its own."
+)
+
+CLAIM_EXAMPLES = (
+    "Example 1\n"
+    "Question: Which band has more members, Muse or Coldplay?\n"
+    "Answer: Coldplay\n"
+    "Statements:\n"
+    "Coldplay has more members than Muse.\n"
+    "Muse has fewer members than Coldplay.\n\n"
+    "Example 2\n"
+    "Question: Which instruments did John Lennon play?\n"
+    "Answer: guitar, piano and harmonica\n"
+    "Statements:\n"
+    "John Lennon played the guitar.\n"
+    "John Lennon played the piano.\n"
+    "John Lennon played the harmonica."
+)
+
+ATOMIC_CLAIMS_INSTRUCTION = (
+    "Rewrite the answer as self-contained atomic factual sentences. Use the question to resolve references. "
+    "Include every fact in the answer. For a comparison, every sentence keeps both compared entities and "
+    "the relation between them. For a list, write one sentence per item."
+)
+
+_ARTICLE = re.compile(r"^(?:the|a|an)\s+", re.IGNORECASE)
+_NAME_WORDS = {"of", "the", "de", "la", "le", "von", "van", "da", "di", "and", "&"}
+
+
+def _normalize(text):
+    return " ".join(_ARTICLE.sub("", text.strip(" \t\"'.,;:")).casefold().split())
+
+
+def _name_phrase(words):
+    """Leading proper-noun phrase of words, e.g. ['Bank', 'of', 'America', 'founded'] -> 'Bank of America'."""
+    taken = []
+    for word in words:
+        if word[:1].isupper() or word[:1].isdigit() or (taken and word.casefold() in _NAME_WORDS):
+            taken.append(word)
+        else:
+            break
+    while taken and taken[-1].casefold() in _NAME_WORDS:
+        taken.pop()
+    return " ".join(taken)
+
+
+def comparison_options(question):
+    """Return (A, B) for 'Which ..., A or B?' or 'Was A or B ...?' questions, else None."""
+    text = question.strip().rstrip("?").strip()
+    head, sep, second = text.rpartition(" or ")
+    if not sep or not head or not second:
+        return None
+    if "," in head or ":" in head:
+        first = re.split(r"[,:]", head)[-1]
+        second = second.strip(" ,;:\"'")
+    else:
+        # No separator: options are the proper-noun phrases around "or"; the question's first word is skipped.
+        first = _name_phrase(list(reversed(head.split()[1:])))
+        first = " ".join(reversed(first.split()))
+        second = _name_phrase(second.split())
+    first = first.strip(" ,;:\"'")
+    if not first or not second or _normalize(first) == _normalize(second):
+        return None
+    return first, second
+
+
+def _mentions(text, phrase):
+    return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
+
+
+def finalize_claims(holistic, atomic, question, answer):
+    """Holistic claim first, then atomic claims, deduplicated, with both comparison options present."""
+    claims = list(dict.fromkeys(c.strip() for c in [holistic, *atomic] if c and c.strip()))
+    if not claims:
+        raise ModelError("Claim conversion produced no claims.")
+    options = comparison_options(question)
+    if options:
+        text = _normalize(" ".join(claims))
+        if not all(_mentions(text, _normalize(option)) for option in options):
+            others = [o for o in options if not _mentions(_normalize(answer), _normalize(o))] or list(options)
+            claims.append(f"{answer}, not {' or '.join(others)}, is the answer to: {question.strip()}")
+    return claims
 
 
 class ChatModel:
@@ -82,14 +169,19 @@ class ChatModel:
         return answer.strip() if answer else None
 
     def claims(self, question, answer):
+        holistic = self.ask(
+            HOLISTIC_CLAIM_INSTRUCTION + ' Return {"claim":"sentence"}.',
+            {"question": question, "answer": answer},
+        ).get("claim")
+        if not isinstance(holistic, str) or not holistic.strip():
+            raise ModelError("Holistic claim conversion must return a nonempty claim string.")
         claims = self.ask(
-            'Using the question to resolve references, express only the answer as self-contained atomic factual '
-            'sentences. Include every material fact. Return {"claims":["sentence"]}.',
+            ATOMIC_CLAIMS_INSTRUCTION + ' Express only the answer. Return {"claims":["sentence"]}.\n\n' + CLAIM_EXAMPLES,
             {"question": question, "answer": answer},
         ).get("claims")
         if not isinstance(claims, list) or not claims or not all(isinstance(c, str) and c.strip() for c in claims):
             raise ModelError("Claim conversion must return a nonempty list of claim strings.")
-        return list(dict.fromkeys(claim.strip() for claim in claims))
+        return finalize_claims(holistic, claims, question, answer)
 
     def followup(self, question, evidence, previous_queries):
         return self._query(

@@ -3,7 +3,8 @@
 import re
 from importlib.metadata import version
 
-from .models import ModelError, ROUTES
+from .models import (ATOMIC_CLAIMS_INSTRUCTION, CLAIM_EXAMPLES, HOLISTIC_CLAIM_INSTRUCTION, ModelError, ROUTES,
+                     finalize_claims)
 
 
 def optional_text(text):
@@ -66,9 +67,10 @@ class FlanT5Model:
         self.metadata = {
             "model_version": getattr(self.model.config, "_commit_hash", None) or revision,
             "device": self.device, "dtype": self.dtype, "max_input_tokens": max_input_tokens,
-            "decoding": "greedy", "prompt_version": "flan-text-v1",
+            "decoding": "greedy", "prompt_version": "flan-text-v2",
             "router_decoding": "constrained-direct-single-multi",
-            "role_output_limits": {"route": 8, "answer": 64, "claims": 160, "query": 64, "revise": 64},
+            "role_output_limits": {"route": 8, "answer": 64, "holistic_claim": 64, "claims": 160,
+                                   "query": 64, "revise": 64},
             "torch": version("torch"), "transformers": version("transformers"),
         }
 
@@ -115,10 +117,13 @@ class FlanT5Model:
         return optional_text(self.generate(instruction, fields, "Answer", 64))
 
     def claims(self, question, answer):
-        return parse_claims(self.generate(
-            "Rewrite the answer as self-contained factual sentences. Use the question to resolve references. "
-            "Include every fact in the answer. Output one sentence per line, without explanations.",
-            [("Question", question), ("Answer", answer)], "Statements", 160))
+        fields = [("Question", question), ("Answer", answer)]
+        holistic = parse_claims(self.generate(
+            HOLISTIC_CLAIM_INSTRUCTION + " Output only that sentence.", fields, "Sentence", 64))[0]
+        atomic = parse_claims(self.generate(
+            ATOMIC_CLAIMS_INSTRUCTION + " Output one sentence per line, without explanations.\n\n" + CLAIM_EXAMPLES,
+            fields, "Statements", 160))
+        return finalize_claims(holistic, atomic, question, answer)
 
     def followup(self, question, evidence, previous_queries):
         return optional_text(self.generate(
