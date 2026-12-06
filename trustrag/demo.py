@@ -31,7 +31,7 @@ class DemoModel:
             return "Poland" if evidence and any("city in Poland" in item for item in evidence) else None
         return None
 
-    def claims(self, question, answer):
+    def claims(self, question, answer, evidence=None):
         template = {
             DIRECT: "{} is the capital of France.",
             SINGLE: "{} has the chemical symbol Ag.",

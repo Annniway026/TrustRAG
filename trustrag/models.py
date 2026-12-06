@@ -14,35 +14,46 @@ class ModelError(RuntimeError):
     """An inference request failed or did not follow its response schema."""
 
 
-HOLISTIC_CLAIM_INSTRUCTION = (
-    "Rewrite the question and its answer as one complete declarative sentence. Keep every entity, "
-    "comparison and condition from the question, so the sentence can be checked on its own."
+# Claim conversion v3. MiniCheck verifies plain factual sentences well but cannot check meta-sentences
+# ("X, not Y, is the answer to ...") or comparative reasoning ("released earlier than"). So factoid answers
+# become one restating sentence, and comparison / yes-no answers become one attribute claim per compared
+# entity, with attribute values copied from the evidence. Claims that introduce names or years found in
+# neither the question, the answer nor (for comparison / yes-no) the evidence are dropped.
+
+FACTOID_CLAIM_INSTRUCTION = (
+    "Rewrite the question and its answer as one declarative sentence: restate the question with the answer "
+    "filled in. Do not add any fact, name or date that is not in the question or the answer."
 )
 
-CLAIM_EXAMPLES = (
-    "Example 1\n"
-    "Question: Which band has more members, Muse or Coldplay?\n"
-    "Answer: Coldplay\n"
+ATTRIBUTE_CLAIMS_INSTRUCTION = (
+    "The question compares the listed entities. For each entity, write one sentence that names the entity and "
+    "states the fact the comparison depends on, such as a date, birth date, country or number. Copy names, "
+    "dates and numbers exactly from the evidence. Do not compare the entities and do not write yes or no. "
+    "If the evidence does not state the fact for an entity, write nothing for that entity."
+)
+
+ATTRIBUTE_EXAMPLES = (
+    "Example\n"
+    "Question: Which film came out first, Alpha Road or Beta Street?\n"
+    "Entities: Alpha Road; Beta Street\n"
+    "Evidence: Alpha Road is a 1971 drama film. Beta Street is a 1980 comedy film.\n"
     "Statements:\n"
-    "Coldplay has more members than Muse.\n"
-    "Muse has fewer members than Coldplay.\n\n"
-    "Example 2\n"
-    "Question: Which instruments did John Lennon play?\n"
-    "Answer: guitar, piano and harmonica\n"
-    "Statements:\n"
-    "John Lennon played the guitar.\n"
-    "John Lennon played the piano.\n"
-    "John Lennon played the harmonica."
+    "Alpha Road was released in 1971.\n"
+    "Beta Street was released in 1980."
 )
 
-ATOMIC_CLAIMS_INSTRUCTION = (
-    "Rewrite the answer as self-contained atomic factual sentences. Use the question to resolve references. "
-    "Include every fact in the answer. For a comparison, every sentence keeps both compared entities and "
-    "the relation between them. For a list, write one sentence per item."
-)
-
+QUESTION_TYPES = ("factoid", "comparison", "yes_no")
+_YES_NO_START = {"is", "are", "was", "were", "do", "does", "did", "can", "has", "have"}
+_COMPARATIVE = re.compile(r"\b(?:earlier|later|first|older|younger|more|fewer|longer|shorter|same|both)\b",
+                          re.IGNORECASE)
 _ARTICLE = re.compile(r"^(?:the|a|an)\s+", re.IGNORECASE)
 _NAME_WORDS = {"of", "the", "de", "la", "le", "von", "van", "da", "di", "and", "&"}
+_NAME_TOKEN = r"(?:[A-Z]\.|[A-Z][\w'’-]*)"
+_NAME_LINK = r"(?:of|the|de|la|le|von|van|da|di)"
+_NAME = re.compile(rf"{_NAME_TOKEN}(?:\s+(?:{_NAME_LINK}\s+)*{_NAME_TOKEN})+")
+_YEAR = re.compile(r"(?<!\d)(?:1\d{3}|20\d{2})(?!\d)")
+# Comparative or yes/no wording; attribute claims for comparison and yes/no questions must not contain it.
+_RELATIONAL_CLAIM = re.compile(r"\b(?:than|same|both|neither|either)\b|^(?:yes|no)\b", re.IGNORECASE)
 
 
 def _normalize(text):
@@ -82,22 +93,106 @@ def comparison_options(question):
     return first, second
 
 
+def named_entities(question):
+    """Capitalized phrases of the question, skipping its first word, split at punctuation and 'and'."""
+    entities, current = [], []
+
+    def flush():
+        while current and current[-1].casefold() in _NAME_WORDS:
+            current.pop()
+        if current:
+            entities.append(" ".join(current))
+        current.clear()
+
+    for word in question.strip().rstrip("?").split()[1:]:
+        bare = word.strip(",;:\"'()")
+        linking = current and bare.casefold() in _NAME_WORDS - {"and", "&"}
+        if bare[:1].isupper() or bare[:1].isdigit() or linking:
+            current.append(bare)
+            if word.endswith((",", ";", ":", ")")):
+                flush()
+        else:
+            flush()
+    flush()
+    return list(dict.fromkeys(entities))
+
+
+def is_yes_no(answer):
+    return answer is not None and _normalize(answer) in {"yes", "no"}
+
+
+def question_type(question, answer=None):
+    """'comparison', 'yes_no' or 'factoid'; answer is the draft or gold-style answer, if known."""
+    if comparison_options(question):
+        return "comparison"
+    if _COMPARATIVE.search(question) and len(named_entities(question)) >= 2:
+        return "comparison"
+    first = question.strip().split(maxsplit=1)[0].casefold() if question.strip() else ""
+    if is_yes_no(answer) or first in _YES_NO_START:
+        return "yes_no"
+    return "factoid"
+
+
 def _mentions(text, phrase):
-    return re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text) is not None
+    """Whole-word, case-insensitive containment."""
+    phrase = " ".join(phrase.casefold().split())
+    return bool(phrase) and re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", " ".join(text.casefold().split())) is not None
 
 
-def finalize_claims(holistic, atomic, question, answer):
-    """Holistic claim first, then atomic claims, deduplicated, with both comparison options present."""
-    claims = list(dict.fromkeys(c.strip() for c in [holistic, *atomic] if c and c.strip()))
-    if not claims:
-        raise ModelError("Claim conversion produced no claims.")
+def answer_matches_options(answer, options):
+    return any(_mentions(answer, _normalize(option)) or _mentions(option, _normalize(answer)) for option in options)
+
+
+def _grounded_name(name, source, sentence_start):
+    tokens = [t for t in name.split() if t.casefold() not in _NAME_WORDS]
+    candidates = [name]
+    if sentence_start:  # The first word of a sentence is capitalized anyway: "Both Alpha Road ..."
+        candidates.append(" ".join(name.split()[1:]))
+        tokens = tokens[1:] if name.split()[0].casefold() not in _NAME_WORDS else tokens
+    if any(_mentions(source, _normalize(c)) for c in candidates if _normalize(c)):
+        return True
+    return all(_mentions(source, t.strip(".")) for t in tokens)
+
+
+def introduced_terms(claim, source):
+    """Capitalized multi-word names and 4-digit years in claim that source does not contain."""
+    claim = claim.strip()
+    terms = [m.group() for m in _NAME.finditer(claim) if not _grounded_name(m.group(), source, m.start() == 0)]
+    terms += [y for y in _YEAR.findall(claim) if not re.search(rf"(?<!\d){y}(?!\d)", source)]
+    return terms
+
+
+def names_an_entity(claim, entities):
+    tokens = {t.strip(".").casefold() for e in entities for t in e.split() if t.casefold() not in _NAME_WORDS}
+    return any(_mentions(claim, t) for t in tokens if t)
+
+
+def claim_lines(text):
+    """Nonempty lines of generated text, without list markers or abstentions ('none', 'unknown')."""
+    lines = [re.sub(r"^(?:[-*]|\d+[.)])\s*", "", line.strip()).strip() for line in text.splitlines()]
+    return [line for line in lines if line and line.casefold().rstrip(".!") not in {"unanswerable", "unknown", "none"}]
+
+
+def convert_claims(question, answer, evidence, factoid_claim, attribute_claims):
+    """Claim conversion v3, shared by every backend.
+
+    factoid_claim() returns the restating sentence; attribute_claims(entities, evidence) returns the
+    per-entity attribute sentences (possibly none). Conversion therefore takes one generation, or two when
+    attribute claims are all dropped and the factoid sentence is the fallback; the pipeline trace still counts
+    claim_conversion as one call.
+    """
+    kind = question_type(question, answer)
+    if kind == "factoid" or not evidence:
+        return [factoid_claim()]
     options = comparison_options(question)
-    if options:
-        text = _normalize(" ".join(claims))
-        if not all(_mentions(text, _normalize(option)) for option in options):
-            others = [o for o in options if not _mentions(_normalize(answer), _normalize(o))] or list(options)
-            claims.append(f"{answer}, not {' or '.join(others)}, is the answer to: {question.strip()}")
-    return claims
+    if options and not answer_matches_options(answer, options):
+        raise ModelError(f"Answer {answer[:80]!r} matches neither option of the comparison question.")
+    entities = list(options) if options else named_entities(question)
+    source = "\n".join([question, answer, *evidence])
+    claims = [c.strip() for c in attribute_claims(entities, evidence) if c and c.strip()]
+    claims = [c for c in dict.fromkeys(claims)
+              if not _RELATIONAL_CLAIM.search(c) and names_an_entity(c, entities) and not introduced_terms(c, source)]
+    return claims or [factoid_claim()]
 
 
 class ChatModel:
@@ -168,20 +263,25 @@ class ChatModel:
             raise ModelError("Answer must be a nonempty string or null.")
         return answer.strip() if answer else None
 
-    def claims(self, question, answer):
-        holistic = self.ask(
-            HOLISTIC_CLAIM_INSTRUCTION + ' Return {"claim":"sentence"}.',
-            {"question": question, "answer": answer},
-        ).get("claim")
-        if not isinstance(holistic, str) or not holistic.strip():
-            raise ModelError("Holistic claim conversion must return a nonempty claim string.")
-        claims = self.ask(
-            ATOMIC_CLAIMS_INSTRUCTION + ' Express only the answer. Return {"claims":["sentence"]}.\n\n' + CLAIM_EXAMPLES,
-            {"question": question, "answer": answer},
-        ).get("claims")
-        if not isinstance(claims, list) or not claims or not all(isinstance(c, str) and c.strip() for c in claims):
-            raise ModelError("Claim conversion must return a nonempty list of claim strings.")
-        return finalize_claims(holistic, claims, question, answer)
+    def claims(self, question, answer, evidence=None):
+        def factoid():
+            claim = self.ask(FACTOID_CLAIM_INSTRUCTION + ' Return {"claim":"sentence"}.',
+                             {"question": question, "answer": answer}).get("claim")
+            if not isinstance(claim, str) or not claim.strip():
+                raise ModelError("Claim conversion must return a nonempty claim string.")
+            return claim.strip()
+
+        def attributes(entities, passages):
+            claims = self.ask(
+                ATTRIBUTE_CLAIMS_INSTRUCTION + ' Return {"claims":["sentence"]}, or {"claims":[]} if none.\n\n'
+                + ATTRIBUTE_EXAMPLES,
+                {"question": question, "entities": entities, "evidence": passages},
+            ).get("claims")
+            if not isinstance(claims, list) or not all(isinstance(c, str) for c in claims):
+                raise ModelError("Attribute claim conversion must return a list of claim strings.")
+            return claims
+
+        return convert_claims(question, answer, evidence, factoid, attributes)
 
     def followup(self, question, evidence, previous_queries):
         return self._query(

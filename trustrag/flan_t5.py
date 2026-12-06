@@ -3,8 +3,8 @@
 import re
 from importlib.metadata import version
 
-from .models import (ATOMIC_CLAIMS_INSTRUCTION, CLAIM_EXAMPLES, HOLISTIC_CLAIM_INSTRUCTION, ModelError, ROUTES,
-                     finalize_claims)
+from .models import (ATTRIBUTE_CLAIMS_INSTRUCTION, ATTRIBUTE_EXAMPLES, FACTOID_CLAIM_INSTRUCTION, ModelError, ROUTES,
+                     claim_lines, convert_claims)
 
 
 def optional_text(text):
@@ -67,9 +67,9 @@ class FlanT5Model:
         self.metadata = {
             "model_version": getattr(self.model.config, "_commit_hash", None) or revision,
             "device": self.device, "dtype": self.dtype, "max_input_tokens": max_input_tokens,
-            "decoding": "greedy", "prompt_version": "flan-text-v2",
+            "decoding": "greedy", "prompt_version": "flan-text-v3",
             "router_decoding": "constrained-direct-single-multi",
-            "role_output_limits": {"route": 8, "answer": 64, "holistic_claim": 64, "claims": 160,
+            "role_output_limits": {"route": 8, "answer": 64, "factoid_claim": 64, "attribute_claims": 160,
                                    "query": 64, "revise": 64},
             "torch": version("torch"), "transformers": version("transformers"),
         }
@@ -116,14 +116,23 @@ class FlanT5Model:
             fields.append(("Evidence", "\n\n".join(evidence)))
         return optional_text(self.generate(instruction, fields, "Answer", 64))
 
-    def claims(self, question, answer):
-        fields = [("Question", question), ("Answer", answer)]
-        holistic = parse_claims(self.generate(
-            HOLISTIC_CLAIM_INSTRUCTION + " Output only that sentence.", fields, "Sentence", 64))[0]
-        atomic = parse_claims(self.generate(
-            ATOMIC_CLAIMS_INSTRUCTION + " Output one sentence per line, without explanations.\n\n" + CLAIM_EXAMPLES,
-            fields, "Statements", 160))
-        return finalize_claims(holistic, atomic, question, answer)
+    def claims(self, question, answer, evidence=None):
+        # One generation for factoid questions; for comparison / yes-no questions one attribute generation,
+        # plus a factoid generation if every attribute claim is dropped. The trace counts one claim_conversion.
+        def factoid():
+            return parse_claims(self.generate(FACTOID_CLAIM_INSTRUCTION + " Output only that sentence.",
+                                              [("Question", question), ("Answer", answer)], "Sentence", 64))[0]
+
+        def attributes(entities, passages):
+            text = self.generate(
+                ATTRIBUTE_CLAIMS_INSTRUCTION + " Output one sentence per line, without explanations.\n\n"
+                + ATTRIBUTE_EXAMPLES,
+                [("Question", question), ("Entities", "; ".join(entities)), ("Evidence", "\n\n".join(passages))],
+                "Statements", 160)
+            lines = claim_lines(text)
+            return parse_claims("\n".join(lines)) if lines else []
+
+        return convert_claims(question, answer, evidence, factoid, attributes)
 
     def followup(self, question, evidence, previous_queries):
         return optional_text(self.generate(

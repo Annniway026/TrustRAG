@@ -113,7 +113,8 @@ def run(question, settings, retriever, model, verifier, trace):
 
 
 def verify(question, answer, contexts, settings, model, verifier, trace):
-    claims = trace.call("claim_conversion", model.claims, question, answer) if answer else []
+    claims = (trace.call("claim_conversion", model.claims, question, answer, context_text(contexts))
+              if answer else [])
     if claims and contexts:
         scores = trace.call("verifier", verifier.scores, claims, context_text(contexts))
         trace.calls["claims_scored"] += len(claims)
