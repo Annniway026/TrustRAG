@@ -1,12 +1,12 @@
-"""Write TrustRAG_PlanC.ipynb, the single Colab entry point for the Plan C experiment.
+"""Write TrustRAG_Colab.ipynb, the single Colab entry point for the experiment.
 
-    python -m scripts.make_planc_notebook
+    python -m scripts.make_colab_notebook
 """
 
 import json
 from pathlib import Path
 
-OUTPUT = Path("TrustRAG_PlanC.ipynb")
+OUTPUT = Path("TrustRAG_Colab.ipynb")
 CELLS = []
 
 
@@ -19,11 +19,11 @@ def code(text):
 
 
 md(r"""
-# TrustRAG: complete Plan C experiment (Colab)
+# TrustRAG: complete experiment (Colab)
 
 **Upload two files**
 1. This notebook: open it in [Colab](https://colab.research.google.com/) and choose a **GPU (A100)** runtime.
-2. `TrustRAG_PlanC_bundle.zip`: upload it to the **root of Google Drive** without renaming it.
+2. `TrustRAG_Colab_bundle.zip`: upload it to the **root of Google Drive** without renaming it.
 
 Then choose "Run all". The steps run in order:
 
@@ -50,9 +50,9 @@ from pathlib import Path
 import os, sys, json, subprocess, hashlib, shutil, zipfile
 
 drive.mount('/content/drive')
-ZIP_PATH = Path('/content/drive/MyDrive/TrustRAG_PlanC_bundle.zip')  # change if the ZIP is elsewhere
+ZIP_PATH = Path('/content/drive/MyDrive/TrustRAG_Colab_bundle.zip')  # change if the ZIP is elsewhere
 PROJECT = Path('/content/TrustRAG')
-EXPERIMENT_NAME = 'planc-officialcls-v1'  # keep unchanged when resuming; use a new name after code/config changes
+EXPERIMENT_NAME = 'trustrag-officialcls-v1'  # keep unchanged when resuming; use a new name after code/config changes
 MEMBER = 0  # 0: one person, all six datasets; 1/2/3: three-person split
 
 RUN_CLAIM_CHECK = True     # semantic claim conversion check before the experiment (about 2 minutes)
@@ -160,7 +160,7 @@ T5_REVISION = '150ebc2c4b72291e770f58e6057481c8d2ed331a'  # google-t5/t5-large
 TRAIN_FILE = PROJECT / 'data/classifier/official-flan_t5_xl-binary_silver.json'
 CLASSIFIER_NAME = 't5-large-official-flan_t5_xl-binary_silver-e20'
 CLASSIFIER_DRIVE = DRIVE_ROOT / 'classifiers' / CLASSIFIER_NAME
-CLASSIFIER_LOCAL = PROJECT / '.checkpoints/adaptive-classifier'  # matches configs/experiment-c.json
+CLASSIFIER_LOCAL = PROJECT / '.checkpoints/adaptive-classifier'  # matches configs/experiment-reduced.json
 
 def complete(path):
     return (path / 'config.json').is_file() and (path / 'training.json').is_file()
@@ -204,13 +204,13 @@ checked([PYTHON, '-m', 'scripts.verifier_smoke', '--minicheck', 'roberta-large']
 
 md(r"""
 ## 6. Restore backups and write this experiment's config
-Earlier results are copied back from Drive (only files missing locally). The config comes from `configs/experiment-c.json`; an A100 uses bf16.
+Earlier results are copied back from Drive (only files missing locally). The config comes from `configs/experiment-reduced.json`; an A100 uses bf16.
 """)
 code(r"""
 checked([PYTHON, '-m', 'scripts.colab_run', '--local', LOCAL_RESULTS, '--mirror', MIRROR, '--restore-only'])
 CONFIG = LOCAL_RESULTS / 'experiment-config.json'
 if not CONFIG.exists():
-    config = json.loads((PROJECT / 'configs/experiment-c.json').read_text())
+    config = json.loads((PROJECT / 'configs/experiment-reduced.json').read_text())
     config['output_root'] = str(LOCAL_RESULTS.relative_to(PROJECT))
     config['model']['device'] = 'cuda'
     config['phases']['smoke']['systems'] = config['phases']['pilot']['systems']
@@ -449,7 +449,7 @@ def main():
     cells = []
     for index, (kind, text) in enumerate(CELLS):
         lines = text.splitlines(keepends=True)
-        cell = {"cell_type": kind, "id": f"planc-{index:02d}", "metadata": {}, "source": lines}
+        cell = {"cell_type": kind, "id": f"trustrag-{index:02d}", "metadata": {}, "source": lines}
         if kind == "code":
             cell.update(execution_count=None, outputs=[])
         cells.append(cell)

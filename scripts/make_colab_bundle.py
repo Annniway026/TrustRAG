@@ -1,7 +1,7 @@
-"""Pack code, prepared data and classifier training data for the Plan C Colab notebook.
+"""Pack code, prepared data and classifier training data for the Colab notebook.
 
 Model weights are not included; the notebook downloads them at pinned revisions.
-Upload the ZIP together with TrustRAG_PlanC.ipynb (see COLAB.md).
+Upload the ZIP together with TrustRAG_Colab.ipynb (see COLAB.md).
 
     python -m scripts.make_colab_bundle
 """
@@ -25,7 +25,7 @@ FILES = (
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--output", type=Path, default=Path("dist/TrustRAG_PlanC_bundle.zip"))
+    cli.add_argument("--output", type=Path, default=Path("dist/TrustRAG_Colab_bundle.zip"))
     args = cli.parse_args()
     if not Path("data/experiment/manifest.json").is_file():
         cli.error("Run python -m scripts.prepare_experiment first")

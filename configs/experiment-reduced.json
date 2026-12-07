@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "data_root": "data/experiment",
-  "output_root": "runs/plan-c-adaptive-rag",
+  "output_root": "runs/experiment-reduced-adaptive-rag",
   "datasets": [
     "squad",
     "nq",

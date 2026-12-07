@@ -22,7 +22,7 @@ The older prompt-based router (the generator choosing direct/single/multi) and t
 
 ## Train or import the classifier before adaptive experiments
 
-The following commands use `configs/experiment.json`. For Plan C use `--config configs/experiment-c.json` and replace the root with `runs/plan-c-adaptive-rag`.
+The following commands use `configs/experiment.json`. For a reduced run use `--config configs/experiment-reduced.json` and replace the root with `runs/experiment-reduced-adaptive-rag`.
 
 ```bash
 python -m spacy download en_core_web_sm
@@ -57,7 +57,7 @@ Training defaults follow upstream T5-large, AdamW with zero weight decay, LR=3e-
 
 ## Reproducibility and remaining differences
 
-The default output roots are now `runs/experiment-adaptive-rag` and `runs/plan-c-adaptive-rag`. Old results/freezes must remain separate. Run identity and final freeze include classifier file digests; prompt assets enter the code digest. Comparisons require matching classifier, router and IRCoT settings. Baselines and adaptive runs should be rerun together after classifier training to obtain matching metadata. Classifier initialization is excluded from per-question latency, while every route inference is counted.
+The default output roots are now `runs/experiment-adaptive-rag` and `runs/experiment-reduced-adaptive-rag`. Old results/freezes must remain separate. Run identity and final freeze include classifier file digests; prompt assets enter the code digest. Comparisons require matching classifier, router and IRCoT settings. Baselines and adaptive runs should be rerun together after classifier training to obtain matching metadata. Classifier initialization is excluded from per-question latency, while every route inference is counted.
 
 This is an aligned local implementation, not a complete reproduction of the paper:
 

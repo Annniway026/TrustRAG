@@ -1,9 +1,9 @@
-# Colab: Plan C experiment
+# Colab experiment
 
 You only need two files:
 
-1. `dist/TrustRAG_PlanC.ipynb`: open it in [Google Colab](https://colab.research.google.com/) and choose a GPU runtime (A100).
-2. `dist/TrustRAG_PlanC_bundle.zip`: upload it to the root of Google Drive without renaming it.
+1. `dist/TrustRAG_Colab.ipynb`: open it in [Google Colab](https://colab.research.google.com/) and choose a GPU runtime (A100).
+2. `dist/TrustRAG_Colab_bundle.zip`: upload it to the root of Google Drive without renaming it.
 
 Then choose "Run all". The notebook runs, in order: unpack and verify → build the environment → download models → train (or reuse) the Adaptive-RAG classifier → claim conversion check → smoke → pilot (prints measured latency and a total-time estimate) → freeze → final → ablation → pooled summary, with a results ZIP saved back to Drive. On an A100, one person running all six datasets should expect about 4–5 hours.
 
@@ -16,7 +16,7 @@ Then choose "Run all". The notebook runs, in order: unpack and verify → build 
 After changing the code, regenerate both files:
 
 ```powershell
-.venv/Scripts/python.exe -m scripts.make_planc_notebook
+.venv/Scripts/python.exe -m scripts.make_colab_notebook
 ```
 
 ```powershell
@@ -24,7 +24,7 @@ After changing the code, regenerate both files:
 ```
 
 ```powershell
-Copy-Item TrustRAG_PlanC.ipynb dist/
+Copy-Item TrustRAG_Colab.ipynb dist/
 ```
 
 Use a new `EXPERIMENT_NAME` after changing code or configuration so results are never mixed. Local verification does not include a GPU run; memory use and speed are confirmed by the notebook's pilot.

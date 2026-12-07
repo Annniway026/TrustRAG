@@ -97,20 +97,20 @@ python -m scripts.analyze_experiment --phase final
 
 By default this is 500 questions x 10 configurations per dataset, 30,000 executions across the six datasets. `frozen.json` pins the config, a digest of the core code, and the data manifest; if any of them change, final refuses to run, so use a new output directory for a new experiment. `--freeze` records that the experimenter has finished the dev selection; the script does not pick the threshold for you. Results are committed to SQLite per question; re-running the exact same command resumes and retries errors. Run only one process per database at a time.
 
-## Plan C: reduced six-dataset run (time-limited)
+## Reduced six-dataset experiment
 
-[configs/experiment-c.json](configs/experiment-c.json) runs 50 final questions per dataset (6 systems, K=1, threshold 0.5 fixed before seeing any final result; no dev tuning) and an `ablation` phase on 30 of those same questions (TrustRAG and verifier-only at K=0 and K=2; K=1 comes from final). The ablation phase shares the final freeze. Three sessions can each run one single-hop and one multi-hop dataset with `--datasets`, using the same config and code:
+[configs/experiment-reduced.json](configs/experiment-reduced.json) runs 50 final questions per dataset (6 systems, K=1, threshold 0.5 fixed before seeing any final result; no dev tuning) and an `ablation` phase on 30 of those same questions (TrustRAG and verifier-only at K=0 and K=2; K=1 comes from final). The ablation phase shares the final freeze. Three sessions can each run one single-hop and one multi-hop dataset with `--datasets`, using the same config and code:
 
 ```bash
-python -m scripts.run_experiment --config configs/experiment-c.json --phase final --freeze --datasets squad hotpotqa
-python -m scripts.run_experiment --config configs/experiment-c.json --phase final --execute --datasets squad hotpotqa
-python -m scripts.run_experiment --config configs/experiment-c.json --phase ablation --execute --datasets squad hotpotqa
+python -m scripts.run_experiment --config configs/experiment-reduced.json --phase final --freeze --datasets squad hotpotqa
+python -m scripts.run_experiment --config configs/experiment-reduced.json --phase final --execute --datasets squad hotpotqa
+python -m scripts.run_experiment --config configs/experiment-reduced.json --phase ablation --execute --datasets squad hotpotqa
 ```
 
 After copying every session's `final/<dataset>/` and `ablation/<dataset>/` into one root, pool by question type:
 
 ```bash
-python -m scripts.pooled_analysis --root runs/plan-c
+python -m scripts.pooled_analysis --root runs/experiment-reduced-adaptive-rag
 ```
 
 `pooled/` holds single-hop / multi-hop / all tables, paired bootstrap intervals for the system contrasts, the K curve, a risk-coverage sweep (the K=0 rule re-applied offline to the round-0 verifier scores recorded in final), and a check that this derived K=0 rule matches the real K=0 runs. Per-dataset results at n=50 have wide intervals; draw conclusions from the pooled categories. The Colab notebook implements this plan and requires the same trained classifier checkpoint in every session.
@@ -148,7 +148,7 @@ This entry point imports and validates corpora you provide; it does not download
 ## Migrating to Colab / GPU
 
 ```bash
-python -m scripts.make_colab_bundle  # writes dist/TrustRAG_PlanC_bundle.zip
+python -m scripts.make_colab_bundle  # writes dist/TrustRAG_Colab_bundle.zip
 ```
 
 The bundle contains the code, configs, the six datasets' question sets, the four indexes, corpora, and checksums, but no model weights. Upload it and extract it to Colab's local disk, install dependencies and download models as described above; with the indexes in place you can run `scripts.run_experiment` directly. Keep the SQLite results on local disk and back them up to Drive with the mirror script:
