@@ -22,7 +22,7 @@ md(r"""
 # TrustRAG: complete experiment (Colab)
 
 **Upload two files**
-1. This notebook: open it in [Colab](https://colab.research.google.com/) and choose a **GPU (A100)** runtime.
+1. This notebook: open it in [Colab](https://colab.research.google.com/) and choose a GPU runtime with **at least 20 GB** of memory (**L4 or A100**; a T4 does not fit FLAN-T5-XL with 6,000-token prompts).
 2. `TrustRAG_Colab_bundle.zip`: upload it to the **root of Google Drive** without renaming it.
 
 Then choose "Run all". The steps run in order:
@@ -32,7 +32,7 @@ Then choose "Run all". The steps run in order:
 | 1–4 | Unpack and verify, build the environment, download models | 15–25 min |
 | 5 | Train the Adaptive-RAG classifier (official FLAN-T5-XL binary+silver data; reuses a checkpoint already on Drive) | 15–30 min |
 | 6–9 | Claim conversion check, smoke, pilot (measures per-question latency and estimates total time) | about 10 min |
-| 10–11 | Freeze settings → final (50 questions per dataset × 6 systems) → ablation (30 questions, K=0/2) | about 3–4 h |
+| 10–11 | Freeze settings → final (50 questions per dataset × 6 systems) → ablation (30 questions, K=0/2) | about 3–4 h (one L4 with two datasets: about 2.5–5 h) |
 | 12 | Summary tables, paired bootstrap, K curves; results packed to Drive | a few minutes |
 
 Fixed settings: FLAN-T5-XL generator, MiniCheck RoBERTa-Large verifier, K=1, threshold 0.5 (fixed in advance, never tuned on final). The corpus is a reduced shared pool, so results must not be reported as an official full-corpus evaluation.
@@ -129,15 +129,27 @@ checked(UV + ['pip', 'install', '--python', str(PYTHON), '-r', 'requirements-mod
 checked([PYTHON, '-c', 'import torch; assert torch.cuda.is_available(), "CUDA unavailable: choose a GPU runtime"; '
          'print(torch.__version__, torch.cuda.get_device_name(0), '
          '"VRAM GiB:", round(torch.cuda.get_device_properties(0).total_memory / 2**30, 1))'])
+# FLAN-T5-XL with 6,000-token prompts runs out of memory on a 15 GB T4 (and T4 has no native bf16).
+vram = float(subprocess.check_output([str(PYTHON), '-c',
+    'import torch; print(torch.cuda.get_device_properties(0).total_memory / 2**30)'], text=True))
+assert vram >= 20, f'GPU has {vram:.1f} GiB; choose an L4 or A100 runtime (Runtime -> Change runtime type)'
 checked([PYTHON, '-m', 'unittest', 'discover', '-s', 'tests'])
 """)
 
 md(r"""
 ## 4. Download pinned models
-FLAN-T5-XL (generator), MiniCheck RoBERTa-Large (verifier) and the spaCy sentence splitter. The T5-large base for the classifier is downloaded in step 5 only if training is needed.
+FLAN-T5-XL (generator), MiniCheck RoBERTa-Large (verifier) and the spaCy sentence splitter used by IRCoT. The T5-large base for the classifier is downloaded in step 5 only if training is needed.
+
+`spacy download` needs pip, which the uv environment does not have, so the matching `en_core_web_sm` wheel is installed with uv and loaded once as a check. `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` avoids fragmentation errors: 6,000-token prompts need 3–4 GB attention buffers, which failed on a 22 GB L4 without it. It changes memory allocation only, not model outputs.
 """)
 code(r"""
-checked([PYTHON, '-m', 'spacy', 'download', 'en_core_web_sm'])
+spacy_version = subprocess.check_output([str(PYTHON), '-c', 'import spacy; print(spacy.__version__)'], text=True).strip()
+model_version = '.'.join(spacy_version.split('.')[:2]) + '.0'
+checked(UV + ['pip', 'install', '--python', str(PYTHON), 'en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/'
+              f'en_core_web_sm-{model_version}/en_core_web_sm-{model_version}-py3-none-any.whl'])
+checked([PYTHON, '-c', 'import spacy; nlp = spacy.load("en_core_web_sm"); '
+         'assert [s.text for s in nlp("First sentence. Second one.").sents] == ["First sentence.", "Second one."]; print("spaCy OK")'])
+os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
 os.environ['HF_HOME'] = str(PROJECT / '.checkpoints/huggingface')
 os.environ['NLTK_DATA'] = str(PROJECT / 'nltk_data')
 os.environ['OMP_NUM_THREADS'] = '2'
@@ -204,7 +216,7 @@ checked([PYTHON, '-m', 'scripts.verifier_smoke', '--minicheck', 'roberta-large']
 
 md(r"""
 ## 6. Restore backups and write this experiment's config
-Earlier results are copied back from Drive (only files missing locally). The config comes from `configs/experiment-reduced.json`; an A100 uses bf16.
+Earlier results are copied back from Drive (only files missing locally). The config comes from `configs/experiment-reduced.json`; L4 and A100 use bf16.
 """)
 code(r"""
 checked([PYTHON, '-m', 'scripts.colab_run', '--local', LOCAL_RESULTS, '--mirror', MIRROR, '--restore-only'])
@@ -326,14 +338,40 @@ print('Frozen. classifier sha256:', frozen.get('classifier_sha256'))
 md(r"""
 ## 11. Final, then ablation
 Each configuration runs over all questions before the next, so trustrag and verifier-only come last. If the runtime disconnects, choose "Run all" again to resume.
+
+FLAN-T5 occasionally returns empty text for a question (for example closed-book or on a very long prompt); that question is recorded as an error and excluded from the metrics. Up to `MAX_ERRORS` such errors per configuration are tolerated so the ablation still runs; more than that, or unfinished questions, stop the run as a systematic failure. Each error is listed with its message. Re-running this cell retries failed questions.
 """)
 code(r"""
+import sqlite3
+MAX_ERRORS = 2  # per configuration
+
+def run_tolerant(phase):
+    try:
+        mirrored(['-m', 'scripts.run_experiment', '--config', str(CONFIG), '--phase', phase, *MINE,
+                  '--execute', '--continue-on-error'])  # a failed question must not skip the next dataset
+    except subprocess.CalledProcessError:
+        print(f'{phase}: some questions failed; checking whether the failures are isolated.')
+    mirrored(['-m', 'scripts.analyze_experiment', '--root', str(LOCAL_RESULTS), '--phase', phase])
+    report = json.loads((LOCAL_RESULTS / phase / 'analysis/report.json').read_text())
+    for dataset in MY_DATASETS:
+        db = LOCAL_RESULTS / phase / dataset / 'results.db'
+        if not db.exists():
+            continue
+        with sqlite3.connect(db) as con:
+            runs = {rid: json.loads(m)['settings'] for rid, m in con.execute('SELECT id, manifest FROM runs')}
+            for rid, qid, payload in con.execute("SELECT run_id, question_id, payload FROM results WHERE status != 'ok'"):
+                print(f"  ERROR {phase}/{dataset} {runs[rid]['system']} K={runs[rid]['k']} {qid}: {str(json.loads(payload).get('error'))[:150]}")
+    unfinished = [r for r in report['summary'] if r['completed'] != r['scheduled']]
+    systematic = [r for r in report['summary'] if r['errors'] > MAX_ERRORS]
+    assert not unfinished, f'Unfinished configurations; re-run this cell: {[(r["dataset"], r["system"], r["k"]) for r in unfinished]}'
+    assert not systematic, f'More than {MAX_ERRORS} errors in {[(r["dataset"], r["system"], r["k"], r["errors"]) for r in systematic]}: check run.log'
+    from IPython.display import display, Markdown
+    display(Markdown((LOCAL_RESULTS / phase / 'analysis/tables.md').read_text()))
+
 assert (LOCAL_RESULTS / 'frozen.json').is_file(), 'Run step 10 (freeze) first'
-execute('final', MINE)
-analyze('final')
+run_tolerant('final')
 if RUN_ABLATION:
-    execute('ablation', MINE)
-    analyze('ablation')
+    run_tolerant('ablation')
 print('Results directory:', MIRROR)
 """)
 
@@ -454,7 +492,7 @@ def main():
             cell.update(execution_count=None, outputs=[])
         cells.append(cell)
     notebook = {"cells": cells, "metadata": {
-        "accelerator": "GPU", "colab": {"gpuType": "A100", "provenance": []},
+        "accelerator": "GPU", "colab": {"gpuType": "L4", "provenance": []},
         "kernelspec": {"display_name": "Python 3", "name": "python3"},
         "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
     OUTPUT.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
