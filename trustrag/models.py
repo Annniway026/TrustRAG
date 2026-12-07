@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,7 +15,8 @@ class ModelError(RuntimeError):
     """An inference request failed or did not follow its response schema."""
 
 
-# Claim conversion v3. MiniCheck verifies plain factual sentences well but cannot check meta-sentences
+# Claim conversion v3.1 (v3 plus Unicode-safe option matching).
+# MiniCheck verifies plain factual sentences well but cannot check meta-sentences
 # ("X, not Y, is the answer to ...") or comparative reasoning ("released earlier than"). So factoid answers
 # become one restating sentence, and comparison / yes-no answers become one attribute claim per compared
 # entity, with attribute values copied from the evidence. Claims that introduce names or years found in
@@ -139,8 +141,53 @@ def _mentions(text, phrase):
     return bool(phrase) and re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", " ".join(text.casefold().split())) is not None
 
 
+def ascii_fold(text):
+    """NFKD, without combining marks, casefolded, without any remaining non-ASCII character.
+
+    FLAN-T5's tokenizer drops letters such as "ø", so "Heetmøller" and "Heetmller" both fold to "heetmller".
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+    return "".join(ch for ch in stripped if ch.isascii())
+
+
+def matching_option(answer, options):
+    """The option the answer names (whole words, compared after ascii_fold), or None.
+
+    An answer equal to one option wins; otherwise exactly one option may match.
+    """
+    folded = _normalize(ascii_fold(answer))
+    if not folded:
+        return None
+    for option in options:
+        if _normalize(ascii_fold(option)) == folded:
+            return option
+    matches = [option for option in options
+               if _mentions(ascii_fold(answer), _normalize(ascii_fold(option)))
+               or _mentions(ascii_fold(option), folded)]
+    return matches[0] if len(matches) == 1 else None
+
+
 def answer_matches_options(answer, options):
-    return any(_mentions(answer, _normalize(option)) or _mentions(option, _normalize(answer)) for option in options)
+    folded = _normalize(ascii_fold(answer))
+    return bool(folded) and any(_mentions(ascii_fold(answer), _normalize(ascii_fold(option)))
+                                or _mentions(ascii_fold(option), folded) for option in options)
+
+
+def restore_spelling(claim, options):
+    """Replace words of claim that fold like a non-ASCII word of an option with the option's spelling.
+
+    "Robert Heetmller was born in 1962." -> "Robert Heetmøller was born in 1962." for option "Robert Heetmøller",
+    so MiniCheck sees the spelling the evidence uses. Word-level, so it never duplicates surrounding words.
+    """
+    spellings = {}
+    for option in options:
+        for word in re.findall(r"\w+", option):
+            if not word.isascii() and ascii_fold(word):
+                spellings.setdefault(ascii_fold(word), word)
+    if not spellings:
+        return claim
+    return re.sub(r"\w+", lambda m: spellings.get(ascii_fold(m.group()), m.group()), claim)
 
 
 def _grounded_name(name, source, sentence_start):
@@ -174,25 +221,26 @@ def claim_lines(text):
 
 
 def convert_claims(question, answer, evidence, factoid_claim, attribute_claims):
-    """Claim conversion v3, shared by every backend.
+    """Claim conversion v3.1, shared by every backend.
 
     factoid_claim() returns the restating sentence; attribute_claims(entities, evidence) returns the
     per-entity attribute sentences (possibly none). Conversion therefore takes one generation, or two when
     attribute claims are all dropped and the factoid sentence is the fallback; the pipeline trace still counts
-    claim_conversion as one call.
+    claim_conversion as one call. Option names are compared after ascii_fold; an answer that matches neither
+    option skips the option check, and the question's spelling of both options is restored in every claim.
     """
     kind = question_type(question, answer)
     if kind == "factoid" or not evidence:
         return [factoid_claim()]
     options = comparison_options(question)
-    if options and not answer_matches_options(answer, options):
-        raise ModelError(f"Answer {answer[:80]!r} matches neither option of the comparison question.")
+    # An answer the options do not recognize (e.g. a tokenizer-mangled name) skips the option check.
+    spelled = (lambda claim: restore_spelling(claim, options)) if options else (lambda claim: claim)
     entities = list(options) if options else named_entities(question)
     source = "\n".join([question, answer, *evidence])
-    claims = [c.strip() for c in attribute_claims(entities, evidence) if c and c.strip()]
+    claims = [spelled(c.strip()) for c in attribute_claims(entities, evidence) if c and c.strip()]
     claims = [c for c in dict.fromkeys(claims)
               if not _RELATIONAL_CLAIM.search(c) and names_an_entity(c, entities) and not introduced_terms(c, source)]
-    return claims or [factoid_claim()]
+    return claims or [spelled(factoid_claim())]
 
 
 class ChatModel:

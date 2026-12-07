@@ -67,7 +67,7 @@ class FlanT5Model:
         self.metadata = {
             "model_version": getattr(self.model.config, "_commit_hash", None) or revision,
             "device": self.device, "dtype": self.dtype, "max_input_tokens": max_input_tokens,
-            "decoding": "greedy", "prompt_version": "flan-text-v3",
+            "decoding": "greedy", "prompt_version": "flan-text-v3.1",
             "router_decoding": "constrained-direct-single-multi",
             "role_output_limits": {"route": 8, "answer": 64, "factoid_claim": 64, "attribute_claims": 160,
                                    "query": 64, "revise": 64},

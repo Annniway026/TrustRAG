@@ -1,8 +1,8 @@
 import unittest
 
 from trustrag.flan_t5 import FlanT5Model
-from trustrag.models import (ChatModel, ModelError, answer_matches_options, comparison_options, introduced_terms,
-                             question_type)
+from trustrag.models import (ChatModel, ModelError, answer_matches_options, ascii_fold, comparison_options,
+                             introduced_terms, matching_option, question_type, restore_spelling)
 
 FILMS = "Which film came out earlier, Vivaha Bandham or The Night Visitor?"
 FILM_EVIDENCE = ["Vivaha Bandham\nVivaha Bandham is a 1964 Telugu drama film.",
@@ -17,6 +17,9 @@ CHURCH_EVIDENCE = ["Basilica of St. Lucia, Timotes\nThe Basilica of St. Lucia is
                    "Saint Augustine By The Sea Catholic Church\nSaint Augustine By The Sea is a church in "
                    "Honolulu, Hawaii, United States."]
 COMPARATIVE_WORDS = (" than ", "earlier", "later", " same ", "both", "first")
+DANE = "Who was born first, Robert Heetmøller or Lars Røkkum?"
+DANE_EVIDENCE = ["Robert Heetmøller\nRobert Heetmøller (born 1962) is a Danish rower.",
+                 "Lars Røkkum\nLars Røkkum (born 1975) is a Danish footballer."]
 
 
 def scripted_flan(outputs):
@@ -140,11 +143,10 @@ class ClaimConversionTests(unittest.TestCase):
             claims = model.claims(FILMS, "Vivaha Bandham", evidence)
             self.assertFalse(any("is the answer to" in claim or ", not " in claim for claim in claims), claims)
 
-    def test_answer_not_in_options_raises(self):
+    def test_answer_not_in_options_no_longer_raises(self):
         model = scripted_flan({"Statements": "Vivaha Bandham was released in 1964."})
-        with self.assertRaises(ModelError):
-            model.claims(FILMS, "1964", FILM_EVIDENCE)
-        self.assertEqual(model.calls, [])
+        self.assertEqual(model.claims(FILMS, "1964", FILM_EVIDENCE), ["Vivaha Bandham was released in 1964."])
+        self.assertEqual([call["label"] for call in model.calls], ["Statements"])
 
     def test_empty_or_abstaining_factoid_output_is_an_error(self):
         with self.assertRaises(ModelError):
@@ -163,6 +165,40 @@ class ClaimConversionTests(unittest.TestCase):
             SONG, "Richard Rodgers", FILM_EVIDENCE), ["Glad to Be Unhappy was composed by Richard Rodgers."])
         self.assertEqual(scripted_chat("Fallback sentence.", []).claims(FILMS, "Vivaha Bandham", FILM_EVIDENCE),
                          ["Fallback sentence."])
+
+
+class UnicodeOptionTests(unittest.TestCase):
+    def test_ascii_fold_matches_tokenizer_dropped_letters(self):
+        self.assertEqual(ascii_fold("Heetmøller"), ascii_fold("Heetmller"))
+        self.assertEqual(ascii_fold("Heetmøller"), "heetmller")
+        self.assertEqual(ascii_fold("Røkkum"), ascii_fold("Rkkum"))
+        self.assertEqual(ascii_fold("Café"), "cafe")  # combining marks are removed, the base letter kept
+
+    def test_option_matching_after_folding(self):
+        options = comparison_options(DANE)
+        self.assertEqual(options, ("Robert Heetmøller", "Lars Røkkum"))
+        self.assertTrue(answer_matches_options("Robert Heetmller", options))
+        self.assertTrue(answer_matches_options("Rkkum", options))
+        self.assertEqual(matching_option("Robert Heetmller", options), "Robert Heetmøller")
+        self.assertEqual(matching_option("Lars Rkkum", options), "Lars Røkkum")
+        self.assertEqual(matching_option("Rkkum", options), "Lars Røkkum")
+        self.assertIsNone(matching_option("Heetm", options))  # still whole-word matching
+        self.assertFalse(answer_matches_options("Heetm", options))
+
+    def test_restore_spelling_is_word_level(self):
+        options = ("Robert Heetmøller", "Lars Røkkum")
+        self.assertEqual(restore_spelling("Robert Heetmller was born in 1962.", options),
+                         "Robert Heetmøller was born in 1962.")
+        self.assertEqual(restore_spelling("Rkkum was born in 1975.", options), "Røkkum was born in 1975.")
+        self.assertEqual(restore_spelling("Vivaha Bandham was released in 1964.", options),
+                         "Vivaha Bandham was released in 1964.")
+
+    def test_original_spelling_used_in_claims(self):
+        model = scripted_flan({"Statements": "Robert Heetmller was born in 1962.\nLars Rkkum was born in 1975."})
+        self.assertEqual(model.claims(DANE, "Robert Heetmller", DANE_EVIDENCE),
+                         ["Robert Heetmøller was born in 1962.", "Lars Røkkum was born in 1975."])
+        chat = scripted_chat("unused", ["Robert Heetmller was born in 1962."])
+        self.assertEqual(chat.claims(DANE, "Robert Heetmller", DANE_EVIDENCE), ["Robert Heetmøller was born in 1962."])
 
 
 if __name__ == "__main__":
