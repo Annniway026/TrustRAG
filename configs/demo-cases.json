@@ -1,0 +1,23 @@
+{
+  "linked-pages": 10,
+  "cases": [
+    {
+      "page": "Apollo 11",
+      "prompts": "hotpotqa",
+      "questions": [
+        {"question": "Who was the command module pilot of Apollo 11?", "answers": ["Michael Collins"]},
+        {"question": "On what date did Apollo 11 land on the Moon?", "answers": ["July 20, 1969", "20 July 1969"]},
+        {"question": "In which city was the command module pilot of Apollo 11 born?", "answers": ["Rome"]}
+      ]
+    },
+    {
+      "page": "Marie Curie",
+      "prompts": "hotpotqa",
+      "questions": [
+        {"question": "In which city was Marie Curie born?", "answers": ["Warsaw"]},
+        {"question": "Which element did Marie Curie name after her native country?", "answers": ["polonium"]},
+        {"question": "What was Marie Curie's favourite flower?", "answers": []}
+      ]
+    }
+  ]
+}

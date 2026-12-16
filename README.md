@@ -75,6 +75,52 @@ Reports include exact match, token F1, answer accuracy, coverage and abstention,
 
 RAGAS faithfulness scoring is optional and requires `requirements-ragas.txt` plus a separate judge service. Unscored faithfulness is left empty. See [PIPELINE.md](PIPELINE.md) for scoring commands and [CLAIM_CONVERSION.md](CLAIM_CONVERSION.md) for claim-conversion checks and human review.
 
+## Results
+
+Final run: 50 questions per dataset (300 in total) on the reduced corpora, using [configs/experiment-reduced.json](configs/experiment-reduced.json). Settings: FLAN-T5-XL in bf16 on a Colab L4 GPU, correction budget K=1, MiniCheck threshold 0.5, fixed before final evaluation. Five questions where FLAN-T5 returned empty text are excluded. The tables and figures are produced by [TrustRAG_Analysis.ipynb](TrustRAG_Analysis.ipynb).
+
+Pooled over all six datasets (abstentions score 0 in EM and F1):
+
+| System | EM | F1 | Coverage | EM on answered | Model calls / question | Latency vs. single-step |
+|---|---|---|---|---|---|---|
+| `no-retrieval` | 0.147 | 0.208 | 100% | 0.147 | 1.00 | 0.03× |
+| `single-step` | 0.398 | 0.523 | 100% | 0.398 | 1.00 | 1.00× |
+| `multi-step` | **0.423** | **0.542** | 100% | 0.423 | 5.78 | 6.93× |
+| `adaptive` | 0.393 | 0.517 | 100% | 0.393 | 3.88 | 3.23× |
+| `verifier-only` | 0.268 | 0.350 | 53.2% | **0.503** | 4.64 | 1.46× |
+| `trustrag` | 0.267 | 0.352 | 54.0% | 0.494 | 7.48 | 3.63× |
+
+*Model calls* count generator, router, and MiniCheck calls.
+
+![F1 against LLM calls per question and relative latency, pooled by hop type](docs/figures/f1_vs_cost.png)
+
+Main findings:
+
+- **Routing saves cost.** `adaptive` gets close to `multi-step` (EM 0.393 vs. 0.423) at about half the latency (3.2× vs. 6.9× single-step).
+- **Verification trades coverage for precision.** `trustrag` answers 54% of questions (69% single-hop, 39% multi-hop). On the questions it answers, its EM is 0.494, compared with 0.393 for `adaptive`.
+- **Overall EM drops.** Because abstentions score 0, `trustrag` − `adaptive` EM is −0.127, with a paired bootstrap 95% CI of [−0.167, −0.090]. Abstentions removed 100 wrong drafts but also 38 correct ones, and correction fixed only one wrong draft.
+- **A larger correction budget helps a little.** In the ablation (30 questions per dataset), `trustrag` EM rises from 0.217 (K=0) to 0.244 (K=1) and 0.256 (K=2).
+- **The verifier separates right from wrong drafts only weakly.** Raising the threshold improves EM on answered questions much less than it reduces coverage. Calibrating MiniCheck on human-labelled claims is the main next step.
+
+Results come from a small sample on reduced corpora with BM25 retrieval only, so treat them as indicative, not as a reproduction of Adaptive-RAG's published numbers.
+
+## Troubleshooting
+
+| Problem | Cause and fix |
+|---|---|
+| CUDA out of memory, or `GPU has … GiB; choose an L4 or A100 runtime` on Colab | FLAN-T5-XL with 6,000-token prompts needs at least 20 GB of GPU memory, so a 15 GB T4 does not fit it. Use an L4 or A100 runtime (Runtime → Change runtime type). Keep `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` set, as the Colab notebook does, to avoid fragmentation errors. Do not switch to a smaller model: results would no longer be comparable. |
+| `CUDA unavailable: choose a GPU runtime` | The Colab runtime is CPU-only. Change the runtime type to a GPU. |
+| `IRCoT needs spaCy en_core_web_sm` | Run `python -m spacy download en_core_web_sm`. In the Colab uv environment, which has no pip, the notebook installs the matching wheel for you. |
+| `Train or import the Adaptive-RAG classifier at .checkpoints/adaptive-classifier before this phase` | The `adaptive` and `trustrag` systems need the T5 router. Train or import it following [ADAPTIVE_RAG.md](ADAPTIVE_RAG.md). On Colab, step 5 trains it once and saves it to `MyDrive/TrustRAG/classifiers/`, where later runs and teammates reuse it. The `smoke` phase does not need it. |
+| A run stopped part-way: crash, disconnected Colab runtime, or Ctrl+C | Re-run the exact same command. Each question's result is saved in SQLite, so finished questions are skipped and failed ones are retried. On Colab, results are backed up to `MyDrive/TrustRAG/runs/<experiment name>/` every 180 seconds: reconnect, keep the ZIP and `EXPERIMENT_NAME` unchanged, and choose "Run all". Run only one process per result database. |
+| `ModelError: FLAN-T5 returned empty text` for a few questions | FLAN-T5 occasionally returns nothing, for example on very long prompts. The question is recorded as an error and excluded from metrics. Use `--continue-on-error` so that one question does not stop the dataset. Many such errors in one configuration point to a real problem: check `<phase>/<dataset>/run.log`. |
+| `Existing freeze differs; choose a new output_root`, or `Final requires a matching --freeze snapshot` | The configuration, code, data, or classifier changed after `--freeze`. To start a new experiment, set a new `output_root` and freeze again, instead of editing the old freeze. |
+| `The ZIP changed: reset the runtime` on Colab | You uploaded a new bundle while the old one was still unpacked. Choose Runtime → Disconnect and delete runtime, then run the notebook again. |
+
+## Web demo
+
+[WEB_DEMO.md](WEB_DEMO.md) describes a Gradio page that answers a question about one Wikipedia article with all six systems side by side. It replays examples precomputed with FLAN-T5-XL on a GPU, and can answer new questions live through a Chat Completions API.
+
 ## Repository layout
 
 | Path | Purpose |
@@ -85,6 +131,7 @@ RAGAS faithfulness scoring is optional and requires `requirements-ragas.txt` plu
 | `configs/` | Experiment configurations and full-corpus import example |
 | `tests/` | Offline tests and claim-conversion fixtures |
 | `labels/` | Human claim annotations for verifier calibration |
+| `docs/figures/` | Result figures used in this README |
 | `data/` | Prepared questions, corpora, indexes, and classifier training data; ignored by Git |
 | `.checkpoints/` | Downloaded models and trained classifier; ignored by Git |
 | `runs/` | Run plans, result databases, logs, and analysis reports; ignored by Git |

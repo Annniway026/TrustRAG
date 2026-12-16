@@ -1,0 +1,4 @@
+# Web demo UI (scripts/web_demo.py), installed on top of requirements-model.txt.
+# Gradio 6 needs huggingface-hub>=1.16, which breaks the pinned transformers 4.45.2; stay on Gradio 5.
+gradio>=5.50,<6
+huggingface-hub<1.0

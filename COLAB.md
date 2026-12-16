@@ -13,6 +13,10 @@ Then choose "Run all". The notebook runs, in order: unpack and verify → build 
 - To split the work across three people, set `MEMBER = 1/2/3`. The first member trains the classifier and shares `TrustRAG/classifiers`; once all three are done, merge with step 14.
 - RAGAS faithfulness and human calibration of MiniCheck are optional (steps 13 and 15).
 
+## Web demo
+
+The web demo has its own notebook, `TrustRAG_Demo_Colab.ipynb`, with its own ZIP (`python -m scripts.make_demo_colab` writes both). It reuses the classifier in `MyDrive/TrustRAG/classifiers/` and does not touch experiment results. See [WEB_DEMO.md](WEB_DEMO.md).
+
 ## Combined analysis
 
 `TrustRAG_Analysis.ipynb` (CPU only, no project code needed) reads the three `trustrag-officialcls-v1-member{1,2,3}` folders from `MyDrive/TrustRAG/runs/`, checks that their freezes match, and writes the slide tables, paired bootstrap CIs, K curve, risk–coverage / threshold replay, exit reasons and worked examples to `MyDrive/TrustRAG/analysis/`. Add shortcuts for teammates' folders first. Locally, set `TRUSTRAG_SOURCES` to the folders or downloaded result ZIPs (separated by `;` on Windows). Regenerate it with `python -m scripts.make_analysis_notebook`.

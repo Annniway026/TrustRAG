@@ -401,7 +401,9 @@ md(r"""
 ### 4a. F1 against LLM calls per question
 """)
 code(r"""
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+from matplotlib.patches import Patch
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True)
 for ax, cost, xlabel in ((axes[0], 'LLM calls', 'LLM calls per question'), (axes[1], 'latency×', 'Latency relative to single-step')):
     for group, marker in (('Single-hop', 'o'), ('Multi-hop', 's')):
         sub = MAIN[MAIN.group == group]
@@ -410,11 +412,17 @@ for ax, cost, xlabel in ((axes[0], 'LLM calls', 'LLM calls per question'), (axes
     ax.set_xlabel(xlabel)
     ax.grid(alpha=0.3)
 axes[0].set_ylabel('F1 (abstention = 0)')
-handles = [plt.Line2D([], [], color=COLORS[s], marker='o', ls='', label=SYSTEM_LABEL[s]) for s in SYSTEMS]
-handles += [plt.Line2D([], [], color='gray', marker=m, ls='', label=g) for g, m in (('single-hop', 'o'), ('multi-hop', 's'))]
-fig.legend(handles=handles, ncol=8, fontsize=8, loc='lower center', frameon=False)
+# Colour encodes the system and shape the hop type, so the two legends use neutral stand-ins:
+# colour patches (no shape) for systems, hollow black shapes (no colour) for hop types.
+system_handles = [Patch(facecolor=COLORS[s], edgecolor='black', lw=0.5, label=SYSTEM_LABEL[s]) for s in SYSTEMS]
+hop_handles = [plt.Line2D([], [], marker=m, ls='', markersize=8, markerfacecolor='white', markeredgecolor='black',
+                          label=g) for g, m in (('Single-hop', 'o'), ('Multi-hop', 's'))]
+fig.legend(handles=system_handles, ncol=len(SYSTEMS), fontsize=8, loc='lower left', bbox_to_anchor=(0.01, 0.0),
+           frameon=False, title='System (colour)', title_fontsize=8)
+fig.legend(handles=hop_handles, ncol=2, fontsize=8, loc='lower right', bbox_to_anchor=(0.99, 0.0),
+           frameon=False, title='Hop type (shape)', title_fontsize=8)
 fig.suptitle('Accuracy vs. cost (final, pooled by hop type)')
-fig.tight_layout(rect=(0, 0.08, 1, 1))
+fig.tight_layout(rect=(0, 0.12, 1, 1))
 fig.savefig(FIGURES / 'slide15_f1_vs_cost.png', dpi=200)
 plt.show()
 display(MAIN[MAIN.group.isin(['Single-hop', 'Multi-hop', 'All'])][['group', 'system', 'F1', 'LLM calls', 'model calls', 'latency×']]
