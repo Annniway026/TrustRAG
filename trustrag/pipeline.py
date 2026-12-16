@@ -137,7 +137,8 @@ def run(question, settings, retriever, model, verifier, trace, router=None):
 
 
 def verify(question, answer, contexts, settings, model, verifier, trace):
-    claims = trace.call("claim_conversion", model.claims, question, answer) if answer else []
+    claims = (trace.call("claim_conversion", model.claims, question, answer, context_text(contexts))
+              if answer else [])
     if answer:
         claims = validate_claims(claims)
     texts = [item["claim"] for item in claims]

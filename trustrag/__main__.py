@@ -14,7 +14,7 @@ from .data import CORPUS_FORMATS, DATASETS, Retriever, build_index, read_questio
 from .demo import PASSAGES, QUESTIONS, DemoModel, DemoRouter, DemoVerifier
 from .evaluation import build_report
 from .experiment import connect, encode, execute, load_runs, open_existing, source_version
-from .models import ChatModel, ModelError, MiniCheckVerifier
+from .models import CLAIM_CONVERSION_VERSION, ChatModel, ModelError, MiniCheckVerifier
 from .pipeline import SYSTEMS, VERIFYING, Settings
 
 
@@ -154,7 +154,8 @@ def run_matrix(args):
     if args.backend == "flan-t5":
         metadata.update(model.metadata)
     else:
-        metadata.update(base_url=args.base_url.rstrip("/"), timeout=args.timeout)
+        metadata.update(base_url=args.base_url.rstrip("/"), timeout=args.timeout,
+                        claim_conversion_version=CLAIM_CONVERSION_VERSION)
     results = []
     with ExitStack() as stack:
         conn = stack.enter_context(closing(connect(args.output)))
