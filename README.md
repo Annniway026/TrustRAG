@@ -121,6 +121,10 @@ Results come from a small sample on reduced corpora with BM25 retrieval only, so
 
 [WEB_DEMO.md](WEB_DEMO.md) describes a Gradio page that answers a question about one Wikipedia article with all six systems side by side. It replays examples precomputed with FLAN-T5-XL on a GPU, and can answer new questions live through a Chat Completions API.
 
+## Preliminary study
+
+The [`preliminary_study/`](preliminary_study/) folder holds a smaller, separate implementation used to study the correction budget K and the support threshold τ before building the final system. It uses different models and retrieval, so its scores are not comparable with the results above. See its [README](preliminary_study/README.md) for setup and run steps.
+
 ## Repository layout
 
 | Path | Purpose |
