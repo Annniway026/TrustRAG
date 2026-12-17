@@ -2,6 +2,8 @@
 
 TrustRAG is a research framework for comparing fixed retrieval, adaptive retrieval, and adaptive retrieval with evidence verification and answer correction. It measures answer quality, evidence support, abstention, and inference cost across six question-answering datasets.
 
+**Presentation slides:** [Google Slides](https://docs.google.com/presentation/d/1Mx-xo9Ug_uBarl42OJIpi5c1gYT5U5iHmVCYbiHehbM/edit?usp=sharing)
+
 ## How it works
 
 The adaptive systems use a separately fine-tuned T5 classifier to choose between answering directly, retrieving once, and retrieving over multiple reasoning steps. TrustRAG converts the draft answer into factual claims and checks them against the retrieved evidence with MiniCheck. Unsupported main claims trigger additional retrieval and answer revision, up to a configured correction budget. If the answer cannot be verified, the system abstains.
@@ -117,7 +119,9 @@ Results come from a small sample on reduced corpora with BM25 retrieval only, so
 | `Existing freeze differs; choose a new output_root`, or `Final requires a matching --freeze snapshot` | The configuration, code, data, or classifier changed after `--freeze`. To start a new experiment, set a new `output_root` and freeze again, instead of editing the old freeze. |
 | `The ZIP changed: reset the runtime` on Colab | You uploaded a new bundle while the old one was still unpacked. Choose Runtime → Disconnect and delete runtime, then run the notebook again. |
 
-## Web demo
+## Demo
+
+**Demo:** [Google Drive](https://drive.google.com/file/d/1t8bnubfFvcojT0nUONr_ciTnl0Ww1WGr/view)
 
 [WEB_DEMO.md](WEB_DEMO.md) describes a Gradio page that answers a question about one Wikipedia article with all six systems side by side. It replays examples precomputed with FLAN-T5-XL on a GPU, and can answer new questions live through a Chat Completions API.
 
