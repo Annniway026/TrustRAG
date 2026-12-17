@@ -4,7 +4,7 @@ import re
 from importlib.metadata import version
 from .adaptive import demonstrations
 
-from .models import ModelError, validate_claims
+from .models import ATTRIBUTE_CLAIMS_INSTRUCTION, CLAIM_CONVERSION_VERSION, ModelError, convert_claims, validate_claims
 
 
 def optional_text(text):
@@ -59,6 +59,23 @@ def parse_claims(text):
                             for role, claim in zip(parts[1::2], parts[2::2], strict=True)])
 
 
+# Comparison / yes-no questions: one claim per compared entity, delimited by inline "main:" tags because
+# T5 cannot emit newlines. The example is disjoint from the CLAIM_INSTRUCTION examples and test fixtures.
+ATTRIBUTE_INSTRUCTION = (
+    ATTRIBUTE_CLAIMS_INSTRUCTION + " Start each claim with main:.\n\n"
+    "Question: Which film came out first, Alpha Road or Beta Street?\n"
+    "Entities: Alpha Road; Beta Street\n"
+    "Evidence: Alpha Road is a 1971 drama film. Beta Street is a 1980 comedy film.\n"
+    "Claims: main: Alpha Road was released in 1971. main: Beta Street was released in 1980."
+)
+
+
+def parse_attribute_claims(text):
+    """Candidate attribute claims from tagged output; untagged output is one candidate, leading text is dropped."""
+    parts = CLAIM_TAG.split(text)
+    return [text.strip()] if len(parts) == 1 else [claim.strip() for claim in parts[2::2]]
+
+
 class FlanT5Model:
     def __init__(self, model_name, revision, cache_dir, max_tokens, max_input_tokens,
                  device="auto", dtype="auto", dataset=None):
@@ -92,7 +109,7 @@ class FlanT5Model:
             "model_version": getattr(self.model.config, "_commit_hash", None) or revision,
             "device": self.device, "dtype": self.dtype, "max_input_tokens": max_input_tokens,
             "decoding": "greedy", "prompt_version": "flan-text-v1",
-            "claim_conversion_version": "tagged-fewshot-v3",
+            "claim_conversion_version": CLAIM_CONVERSION_VERSION,
             "role_output_limits": {"answer": 200, "reasoning": 200, "claims": 160, "query": 64, "revise": 64},
             "torch": version("torch"), "transformers": version("transformers"),
         }
@@ -150,10 +167,23 @@ class FlanT5Model:
         except StopIteration:
             return None
 
-    def claims(self, question, answer):
-        return parse_claims(self.generate(
-            CLAIM_INSTRUCTION, [("Question", question), ("Proposed answer", answer)], "Claims", 160,
-            require_complete=True))
+    def claims(self, question, answer, evidence=None):
+        def tagged():
+            return parse_claims(self.generate(
+                CLAIM_INSTRUCTION, [("Question", question), ("Proposed answer", answer)], "Claims", 160,
+                require_complete=True))
+
+        def attributes(entities, passages):
+            # A truncated, empty or over-long generation yields no attribute claim: fall back to tagged().
+            try:
+                return parse_attribute_claims(self.generate(
+                    ATTRIBUTE_INSTRUCTION, [("Question", question), ("Entities", "; ".join(entities)),
+                                            ("Evidence", "\n\n".join(passages))], "Claims", 160,
+                    require_complete=True))
+            except ModelError:
+                return []
+
+        return convert_claims(question, answer, evidence, tagged, attributes)
 
     def repair_query(self, question, answer, unsupported, evidence, previous_queries):
         return optional_text(self.generate(
