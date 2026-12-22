@@ -1,6 +1,18 @@
 # TrustRAG
 
-TrustRAG is a research framework for comparing fixed retrieval, adaptive retrieval, and adaptive retrieval with evidence verification and answer correction. It measures answer quality, evidence support, abstention, and inference cost across six question-answering datasets.
+**Evidence-aware retrieval and verification for reliable question answering**
+
+Can a language model improve its reliability by checking the evidence for its own answers and retrieving additional support when necessary? TrustRAG investigates this question through a controlled comparison of six retrieval and verification strategies on six open-domain and multi-hop QA datasets.
+
+This Columbia University graduate course research project implements a fine-tuned T5 routing classifier, claim-level MiniCheck verification, budgeted answer correction, and selective abstention. Experiments measure answer accuracy, coverage, model calls, and latency using FLAN-T5-XL, BM25 retrieval, and a RoBERTa-Large verifier.
+
+**Research highlights**
+
+- Adaptive routing reached exact match 0.393 versus 0.423 for multi-step retrieval at roughly half the latency (3.2× versus 6.9× a single-step baseline).
+- Adding verification increased exact match on answered questions to 0.494 while reducing coverage to 54%; overall exact match fell to 0.267.
+- The results identify verifier calibration and correction effectiveness as important research directions. The final evaluation used 300 questions across shared reduced corpora, with five empty model outputs excluded.
+
+[Results and figures](#results) · [Reproduce the experiments](#getting-started) · [Evaluation metrics](#metrics-and-outputs) · [Interactive demo](#demo)
 
 **Presentation slides:** [Google Slides](https://docs.google.com/presentation/d/1Mx-xo9Ug_uBarl42OJIpi5c1gYT5U5iHmVCYbiHehbM/edit?usp=sharing)
 
