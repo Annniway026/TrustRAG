@@ -32,6 +32,22 @@ The T5 vocabulary has no newline token: newlines in prompts read as spaces and t
 
 Small is an interface/diagnostic check, not a substitute for XL evaluation. On Small the tagged prompt followed the tag format in 6/7 fixtures and fixed the target-relation case, but the list, negation and uncertainty cases still fail; XL review is required before adopting results. The `claim_conversion_version` metadata and source hash distinguish new runs; existing results are not rewritten.
 
+## Entity-attribute claims for comparison and yes/no questions (`tagged-fewshot-v3+entity-attributes`)
+
+MiniCheck cannot verify comparative claims. In real FLAN-T5-XL + MiniCheck runs, *Vivaha Bandham came out earlier than The Night Visitor* scored 0.02 even though the evidence contained *Vivaha Bandham is a 1964 film* and *Night Visitor is a 1989 film*. The tagged prompt still turns comparison questions into a gated comparative main claim (its example is *The Severn is longer than the Thames.*), so correct comparison answers were rejected. Stating each entity's attribute separately raised the share of correct 2Wiki answers passing verification from 37.5% to 62.5%, with no increase in wrong answers passing and no regressions on HotpotQA, NQ or MuSiQue.
+
+`claims(question, answer, evidence=None)` now classifies the question (`question_type` in `trustrag/models.py`):
+
+- **comparison**: `..., A or B?`, or a comparative word (earlier, later, first, older, younger, more, fewer, longer, shorter, same, both) together with two named entities;
+- **yes_no**: starts with is/are/was/were/do/does/did/can/has/have, or the answer is yes/no;
+- **factoid**: everything else. Factoid questions keep the tagged conversion above exactly as it is.
+
+For comparison and yes/no questions with evidence, the pipeline passes the current evidence texts, and the model writes one attribute claim per compared entity (e.g. *Vivaha Bandham was released in 1964.*), copying values from the evidence and writing nothing for an entity whose attribute the evidence lacks. FLAN-T5 delimits these claims with inline `main:` tags (no newline token). They get role **main**. Candidates are dropped if they compare entities or say yes/no, name no compared entity, or introduce a capitalized multi-word name or a 4-digit year found in neither the question, the answer nor the evidence. The comparative statement itself is never gated. If no attribute claim survives, or there is no evidence (e.g. `scripts/check_claim_conversion.py`), the unchanged tagged conversion is used.
+
+FLAN-T5 drops letters such as "ø" (*Heetmøller* becomes *Heetmller*). Answer and options are compared after NFKD normalization, removing combining marks, casefolding and dropping non-ASCII characters, as whole words. An answer matching neither option never raises. Claims get the question's original spelling of both options back. The answer itself is not changed.
+
+Records written before this change carry `claim_conversion_version` `tagged-fewshot-v3`. New FLAN-T5 and chat runs record `tagged-fewshot-v3+entity-attributes`.
+
 ## Reproducible semantic review
 
 Seven cases in [tests/fixtures/claim_conversion.json](tests/fixtures/claim_conversion.json) cover target relations, entity roles, comparisons, multiple facts, quantities, negative answers, and uncertainty. Each case includes a human review rubric. The tool uses only the question and proposed answer, without gold answers or retrieved evidence.
